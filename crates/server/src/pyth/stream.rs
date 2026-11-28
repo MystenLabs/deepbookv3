@@ -28,8 +28,8 @@ use tokio::{
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as UpstreamMessage};
 use tokio_util::sync::CancellationToken;
 
-const QUEUE: usize = 128;
-const STALE: Duration = Duration::from_secs(2);
+const QUEUE_SIZE: usize = 128;
+const STALE_THRESHOLD: Duration = Duration::from_secs(2);
 /// An accepted future timestamp would advance the watermark past real time and
 /// block every healthy endpoint until restart, so one faulty upstream must not
 /// get an envelope dated further than this ahead of local time accepted.
@@ -140,7 +140,7 @@ impl StreamMetrics {
 
 impl Hub {
     pub(super) fn new(ids: &[u32], config: PythStreamConfig) -> Self {
-        let (events, _) = broadcast::channel(QUEUE);
+        let (events, _) = broadcast::channel(QUEUE_SIZE);
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 feeds: ids
@@ -268,6 +268,10 @@ impl Hub {
         }
     }
 
+    /// Validates one upstream envelope, records each allowlisted feed's latest
+    /// price, and broadcasts the price plus a recovery status when a stale feed
+    /// resumes. Duplicate or older envelopes from redundant endpoints only
+    /// count the duplicates metric; malformed feed entries are skipped.
     fn accept(&self, value: &Value) -> anyhow::Result<()> {
         let parsed = &value["parsed"];
         let timestamp = scalar(&parsed["timestampUs"])
@@ -355,7 +359,7 @@ impl Hub {
                     .with_label_values(&[&id.to_string()])
                     .set(now - price.timestamp_us.parse::<u64>().unwrap() as f64 / 1_000_000.0);
             }
-            if !feed.stale && feed.received.elapsed() >= STALE {
+            if !feed.stale && feed.received.elapsed() >= STALE_THRESHOLD {
                 feed.stale = true;
                 feed.revision += 1;
                 let _ = self.events.send((*id, feed.revision, status(*id, feed)));
@@ -466,6 +470,69 @@ enum Command {
     Unsubscribe { feed_ids: Vec<u32> },
 }
 
+/// Applies one subscribe or unsubscribe command and returns the reply frames
+/// to send in order: the ack, then each newly added feed's cached price (when
+/// present) and current status.
+fn apply_command(
+    command: Command,
+    hub: &Hub,
+    subscriptions: &mut HashSet<u32>,
+    revisions: &mut HashMap<u32, u64>,
+) -> Vec<Value> {
+    match command {
+        Command::Unsubscribe { feed_ids } => {
+            for id in &feed_ids {
+                if subscriptions.remove(id) {
+                    hub.metrics
+                        .subscriptions
+                        .with_label_values(&[&id.to_string()])
+                        .dec();
+                }
+            }
+            vec![json!({"type":"unsubscribed","feed_ids":feed_ids})]
+        }
+        Command::Subscribe { feed_ids } => {
+            // Snapshot under the producer lock; revisions suppress events already
+            // represented in the snapshot without dropping existing feeds' frames.
+            let inner = hub.inner.lock().unwrap();
+            let mut next = subscriptions.clone();
+            let mut rejected = Vec::new();
+            let mut accepted = Vec::new();
+            let mut added = Vec::new();
+            for id in feed_ids {
+                if !inner.feeds.contains_key(&id)
+                    || (!next.contains(&id) && next.len() >= MAX_FEEDS)
+                {
+                    rejected.push(id);
+                } else if !accepted.contains(&id) {
+                    if next.insert(id) {
+                        added.push(id);
+                    }
+                    accepted.push(id);
+                }
+            }
+            *subscriptions = next;
+            for id in &added {
+                hub.metrics
+                    .subscriptions
+                    .with_label_values(&[&id.to_string()])
+                    .inc();
+            }
+            let mut values =
+                vec![json!({"type":"subscribed","feed_ids":accepted,"rejected":rejected})];
+            for id in &added {
+                let feed = &inner.feeds[id];
+                revisions.insert(*id, feed.revision);
+                if let Some(price) = &feed.latest {
+                    values.push(serde_json::to_value(price).unwrap());
+                }
+                values.push(status(*id, feed));
+            }
+            values
+        }
+    }
+}
+
 async fn send(socket: &mut WebSocket, hub: &Hub, value: Value) -> anyhow::Result<()> {
     let result = timeout(WRITE_TIMEOUT, socket.send(Message::Text(value.to_string()))).await;
     if result.is_err() {
@@ -490,12 +557,15 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
     loop {
         tokio::select! {
             _ = hub.shutdown.cancelled() => break,
+            // Close clients that never subscribe to anything within the deadline.
             _ = &mut deadline, if !subscribed => break,
+            // Heartbeat: a client missing two consecutive pongs is gone.
             _ = ping.tick() => {
                 if missed_pongs >= 2 { break; }
                 missed_pongs += 1;
                 if !matches!(timeout(WRITE_TIMEOUT, socket.send(Message::Ping(vec![]))).await, Ok(Ok(()))) { break; }
             }
+            // Fan-out: forward subscribed feeds' frames newer than this client's snapshot.
             event = events.recv() => match event {
                 Ok((id, revision, value)) if subscriptions.contains(&id) && revision > revisions.get(&id).copied().unwrap_or_default() => {
                     revisions.insert(id, revision);
@@ -505,10 +575,12 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
                 // Never silently drop a boundary frame for a slow reader.
                 Err(_) => { hub.metrics.slow_clients.inc(); break },
             },
+            // Client traffic: pongs, pings, and subscribe/unsubscribe commands.
             message = socket.recv() => match message {
                 Some(Ok(Message::Pong(_))) => missed_pongs = 0,
                 Some(Ok(Message::Ping(_))) => {}, // Axum queues the pong automatically.
                 Some(Ok(Message::Text(text))) => {
+                    // At most ten commands per rolling one-second window.
                     if command_window.elapsed() >= Duration::from_secs(1) { command_window = Instant::now(); command_count = 0; }
                     command_count += 1;
                     if command_count > 10 { break; }
@@ -516,36 +588,8 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
                         if send(&mut socket, &hub, json!({"type":"error","code":"invalid_message","message":"expected subscribe or unsubscribe with feed_ids"})).await.is_err() { break; }
                         continue;
                     };
-                    let values = match command {
-                        Command::Unsubscribe { feed_ids } => {
-                            for id in &feed_ids { if subscriptions.remove(id) { hub.metrics.subscriptions.with_label_values(&[&id.to_string()]).dec(); } }
-                            vec![json!({"type":"unsubscribed","feed_ids":feed_ids})]
-                        }
-                        Command::Subscribe { feed_ids } => {
-                            // Snapshot under the producer lock; revisions suppress events already
-                            // represented in the snapshot without dropping existing feeds' frames.
-                            let inner = hub.inner.lock().unwrap();
-                            let mut next = subscriptions.clone();
-                            let mut rejected = Vec::new();
-                            let mut accepted = Vec::new();
-                            let mut added = Vec::new();
-                            for id in feed_ids {
-                                if !inner.feeds.contains_key(&id) || (!next.contains(&id) && next.len() >= MAX_FEEDS) { rejected.push(id); }
-                                else if !accepted.contains(&id) { if next.insert(id) { added.push(id); } accepted.push(id); }
-                            }
-                            *subscriptions = next;
-                            for id in &added { hub.metrics.subscriptions.with_label_values(&[&id.to_string()]).inc(); }
-                            let mut values = vec![json!({"type":"subscribed","feed_ids":accepted,"rejected":rejected})];
-                            for id in &added {
-                                let feed = &inner.feeds[id];
-                                revisions.insert(*id, feed.revision);
-                                if let Some(price) = &feed.latest { values.push(serde_json::to_value(price).unwrap()); }
-                                values.push(status(*id, feed));
-                            }
-                            subscribed |= !subscriptions.is_empty();
-                            values
-                        }
-                    };
+                    let values = apply_command(command, &hub, subscriptions, &mut revisions);
+                    subscribed |= !subscriptions.is_empty();
                     for value in values { if send(&mut socket, &hub, value).await.is_err() { return; } }
                 }
                 _ => break,
