@@ -55,6 +55,22 @@ async fn missing_price_does_not_refresh_health_or_emit_zero() {
 }
 
 #[tokio::test]
+async fn future_dated_frame_is_rejected_and_does_not_poison_the_watermark() {
+    let hub = hub();
+    let mut events = hub.events.subscribe();
+    let now_us = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_micros() as u64;
+    // Ten minutes ahead on the 200 ms grid: 3,000 ticks of 200,000 us.
+    let future = (now_us / 200_000 + 3_000) * 200_000;
+    assert!(hub.accept(&frame(future, json!("100"))).is_err());
+    assert!(hub.inner.lock().unwrap().feeds[&1].latest.is_none());
+    hub.accept(&frame(1_000_000, json!("100"))).unwrap();
+    assert_eq!(events.recv().await.unwrap().2["timestamp_us"], "1000000");
+}
+
+#[tokio::test]
 async fn signals_stale_once_and_recovers_only_on_advancing_frame() {
     let hub = hub();
     hub.accept(&frame(1_000_000, json!("100"))).unwrap();

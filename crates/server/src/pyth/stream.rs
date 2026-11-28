@@ -30,6 +30,10 @@ use tokio_util::sync::CancellationToken;
 
 const QUEUE: usize = 128;
 const STALE: Duration = Duration::from_secs(2);
+/// An accepted future timestamp would advance the watermark past real time and
+/// block every healthy endpoint until restart, so one faulty upstream must not
+/// get an envelope dated further than this ahead of local time accepted.
+const MAX_AHEAD: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_FEEDS: usize = 16;
 const MAX_CONNECTIONS: usize = 4096;
@@ -272,6 +276,14 @@ impl Hub {
         anyhow::ensure!(
             timestamp > 0 && timestamp % 200_000 == 0,
             "off-grid timestamp"
+        );
+        let now_us = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_micros() as u64;
+        anyhow::ensure!(
+            timestamp <= now_us + MAX_AHEAD.as_micros() as u64,
+            "future timestamp"
         );
         let feeds = parsed["priceFeeds"]
             .as_array()
