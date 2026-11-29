@@ -383,14 +383,11 @@ pub async fn run_server(
             let _ = stx.send(());
         })
         .spawn(async move {
-            axum::serve(
-                listener,
-                make_router(Arc::new(state)).into_make_service_with_connect_info::<SocketAddr>(),
-            )
-            .with_graceful_shutdown(async move {
-                let _ = srx.await;
-            })
-            .await?;
+            axum::serve(listener, make_router(Arc::new(state)))
+                .with_graceful_shutdown(async move {
+                    let _ = srx.await;
+                })
+                .await?;
 
             Ok(())
         })

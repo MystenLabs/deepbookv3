@@ -7,7 +7,6 @@ fn hub() -> Hub {
         &[1, 11],
         PythStreamConfig {
             allowed_origins: vec!["https://app.example".into()],
-            trusted_proxy_hops: 0,
         },
     )
 }
@@ -136,12 +135,7 @@ async fn serve(proxy: crate::pyth::PythProxy) -> (String, tokio::task::JoinHandl
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
-        axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await
-        .unwrap();
+        axum::serve(listener, router).await.unwrap();
     });
     (format!("ws://{address}/ws"), task)
 }
@@ -281,8 +275,10 @@ async fn redundant_upstream_delivers_after_one_connection_closes() {
 }
 
 #[tokio::test]
-async fn per_ip_cap_rejects_extra_connections_and_releases_permits() {
+async fn connection_cap_rejects_extra_connections_and_releases_permits() {
     let hub = hub();
+    // Pre-fill all but one slot so the second real connection exceeds the cap.
+    hub.inner.lock().unwrap().connections = MAX_CONNECTIONS - 1;
     let (url, task) = server(hub.clone()).await;
     let request = || {
         let mut request = url.clone().into_client_request().unwrap();
@@ -291,10 +287,7 @@ async fn per_ip_cap_rejects_extra_connections_and_releases_permits() {
             .insert("Origin", "https://app.example".parse().unwrap());
         request
     };
-    let mut sockets = Vec::new();
-    for _ in 0..MAX_PER_IP {
-        sockets.push(tokio_tungstenite::connect_async(request()).await.unwrap().0);
-    }
+    let socket = tokio_tungstenite::connect_async(request()).await.unwrap().0;
     let error = tokio_tungstenite::connect_async(request())
         .await
         .unwrap_err();
@@ -302,8 +295,8 @@ async fn per_ip_cap_rejects_extra_connections_and_releases_permits() {
         panic!("expected HTTP rejection")
     };
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(hub.metrics.clients.get(), 20);
-    drop(sockets);
+    assert_eq!(hub.metrics.clients.get(), 1);
+    drop(socket);
     timeout(Duration::from_secs(2), async {
         while hub.metrics.clients.get() != 0 {
             tokio::time::sleep(Duration::from_millis(1)).await;
@@ -311,19 +304,16 @@ async fn per_ip_cap_rejects_extra_connections_and_releases_permits() {
     })
     .await
     .unwrap();
-    assert!(hub.inner.lock().unwrap().connections.is_empty());
-    let (mut socket, _) = tokio_tungstenite::connect_async(request()).await.unwrap();
-    socket.close(None).await.unwrap();
+    assert_eq!(hub.inner.lock().unwrap().connections, MAX_CONNECTIONS - 1);
     task.abort();
 }
 
 #[test]
-fn rejects_bad_origins_and_proxy_configuration() {
+fn rejects_bad_origins() {
     for origin in ["*", "https://app.example/path", "https://app.example/"] {
         let config = crate::pyth::PythProConfig {
             stream: Some(PythStreamConfig {
                 allowed_origins: vec![origin.into()],
-                trusted_proxy_hops: 0,
             }),
             ..Default::default()
         };
@@ -366,31 +356,5 @@ async fn disabled_stream_returns_503_without_upstream_tasks() {
         panic!("expected HTTP rejection")
     };
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    task.abort();
-}
-
-#[tokio::test]
-async fn trusted_proxy_uses_the_verified_suffix_not_a_spoofed_prefix() {
-    let mut hub = hub();
-    hub.config.trusted_proxy_hops = 2;
-    hub.inner
-        .lock()
-        .unwrap()
-        .connections
-        .insert("203.0.113.10".parse().unwrap(), MAX_PER_IP);
-    let (url, task) = server(hub).await;
-    let mut request = url.into_client_request().unwrap();
-    request
-        .headers_mut()
-        .insert("Origin", "https://app.example".parse().unwrap());
-    request.headers_mut().insert(
-        "X-Forwarded-For",
-        "6.6.6.6, 203.0.113.10, 35.1.1.1".parse().unwrap(),
-    );
-    let error = tokio_tungstenite::connect_async(request).await.unwrap_err();
-    let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
-        panic!("expected HTTP rejection")
-    };
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     task.abort();
 }

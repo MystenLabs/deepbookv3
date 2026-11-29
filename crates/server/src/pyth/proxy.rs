@@ -117,10 +117,6 @@ impl PythProxy {
                 !stream.allowed_origins.is_empty(),
                 "Pyth WebSocket requires allowed origins"
             );
-            anyhow::ensure!(
-                stream.trusted_proxy_hops <= 16,
-                "too many trusted proxy hops"
-            );
             for origin in &stream.allowed_origins {
                 let url = url::Url::parse(origin)?;
                 anyhow::ensure!(

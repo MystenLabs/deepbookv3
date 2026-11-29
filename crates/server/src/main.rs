@@ -185,9 +185,6 @@ async fn main() -> Result<(), anyhow::Error> {
     } else {
         Some(deepbook_server::pyth::PythStreamConfig {
             allowed_origins: stream_origins,
-            trusted_proxy_hops: std::env::var("PYTH_WS_TRUSTED_PROXY_HOPS")
-                .unwrap_or_else(|_| "0".into())
-                .parse()?,
         })
     };
     let pyth_pro_config = PythProConfig {

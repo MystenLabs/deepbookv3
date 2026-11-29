@@ -6,7 +6,7 @@
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        ConnectInfo, State,
+        State,
     },
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -37,7 +36,6 @@ const MAX_AHEAD: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_FEEDS: usize = 16;
 const MAX_CONNECTIONS: usize = 4096;
-const MAX_PER_IP: usize = 20;
 const ENDPOINTS: [&str; 3] = [
     "wss://pyth-lazer-0.dourolabs.app/v1/stream",
     "wss://pyth-lazer-1.dourolabs.app/v1/stream",
@@ -47,8 +45,6 @@ const ENDPOINTS: [&str; 3] = [
 #[derive(Clone, Debug)]
 pub struct PythStreamConfig {
     pub allowed_origins: Vec<String>,
-    /// Zero uses the peer address. Only set behind a trusted, non-bypassable proxy.
-    pub trusted_proxy_hops: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -70,7 +66,7 @@ struct Feed {
 }
 struct Inner {
     feeds: HashMap<u32, Feed>,
-    connections: HashMap<IpAddr, usize>,
+    connections: usize,
 }
 
 #[derive(Clone)]
@@ -161,7 +157,7 @@ impl Hub {
                         )
                     })
                     .collect(),
-                connections: HashMap::new(),
+                connections: 0,
             })),
             events,
             config,
@@ -403,10 +399,9 @@ fn status(id: u32, feed: &Feed) -> Value {
 }
 
 /// One accepted browser connection; dropping it releases the client and
-/// subscription metrics and this connection's per-IP slot.
+/// subscription metrics and this connection's slot under the cap.
 struct Permit {
     hub: Hub,
-    ip: IpAddr,
     feeds: HashSet<u32>,
 }
 impl Drop for Permit {
@@ -419,22 +414,15 @@ impl Drop for Permit {
                 .with_label_values(&[&id.to_string()])
                 .dec();
         }
-        let mut inner = self.hub.inner.lock().unwrap();
-        if let Some(count) = inner.connections.get_mut(&self.ip) {
-            *count -= 1;
-            if *count == 0 {
-                inner.connections.remove(&self.ip);
-            }
-        }
+        self.hub.inner.lock().unwrap().connections -= 1;
     }
 }
 
 /// Handler for `GET /pyth/ws`: rejects a disabled stream (503), a missing or
-/// foreign origin (403), and a capped IP (429), then upgrades the socket and
-/// hands it to [`browser`] with its connection permit.
+/// foreign origin (403), and a full replica (429), then upgrades the socket
+/// and hands it to [`browser`] with its connection permit.
 pub(super) async fn upgrade(
     State(proxy): State<super::PythProxy>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
@@ -450,32 +438,16 @@ pub(super) async fn upgrade(
     }) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let ip = if hub.config.trusted_proxy_hops == 0 {
-        peer.ip()
-    } else {
-        let Some(ip) = headers
-            .get("x-forwarded-for")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|h| h.split(',').rev().nth(hub.config.trusted_proxy_hops - 1))
-            .and_then(|h| h.trim().parse::<IpAddr>().ok())
-        else {
-            return StatusCode::BAD_REQUEST.into_response();
-        };
-        ip
-    };
     {
         let mut inner = hub.inner.lock().unwrap();
-        if inner.connections.values().sum::<usize>() >= MAX_CONNECTIONS
-            || inner.connections.get(&ip).copied().unwrap_or_default() >= MAX_PER_IP
-        {
+        if inner.connections >= MAX_CONNECTIONS {
             return StatusCode::TOO_MANY_REQUESTS.into_response();
         }
-        *inner.connections.entry(ip).or_default() += 1;
+        inner.connections += 1;
     }
     hub.metrics.clients.inc();
     let permit = Permit {
         hub: hub.clone(),
-        ip,
         feeds: HashSet::new(),
     };
     ws.max_message_size(4096)
