@@ -91,6 +91,7 @@ struct StreamMetrics {
     subscriptions: IntGaugeVec,
 }
 impl StreamMetrics {
+    /// Creates the full metric set, not yet registered with any registry.
     fn new() -> Self {
         Self {
             subscriptions: IntGaugeVec::new(
@@ -127,6 +128,7 @@ impl StreamMetrics {
             .unwrap(),
         }
     }
+    /// Registers every stream metric with the server's Prometheus registry.
     fn register(&self, registry: &Registry) -> anyhow::Result<()> {
         registry.register(Box::new(self.clients.clone()))?;
         registry.register(Box::new(self.subscriptions.clone()))?;
@@ -139,6 +141,8 @@ impl StreamMetrics {
 }
 
 impl Hub {
+    /// Creates a hub tracking the allowlisted feeds, each initially stale with
+    /// no cached price, and no browser connections.
     pub(super) fn new(ids: &[u32], config: PythStreamConfig) -> Self {
         let (events, _) = broadcast::channel(QUEUE_SIZE);
         Self {
@@ -166,6 +170,8 @@ impl Hub {
         }
     }
 
+    /// Registers metrics and spawns one reconnecting task per Pyth endpoint
+    /// plus the staleness ticker; the returned token stops them all.
     pub(super) fn start(
         &self,
         key: String,
@@ -211,6 +217,9 @@ impl Hub {
         Ok(self.shutdown.clone())
     }
 
+    /// Connects to one Pyth endpoint, subscribes to the allowlisted feeds on
+    /// the 200 ms channel, and feeds every `streamUpdated` envelope to
+    /// [`Hub::accept`] until the connection errors, closes, or idles out.
     async fn upstream(&self, endpoint: &str, key: &str) -> anyhow::Result<()> {
         let mut request = endpoint.into_client_request()?;
         request
@@ -347,6 +356,8 @@ impl Hub {
         Ok(())
     }
 
+    /// Refreshes the per-feed lag metric and broadcasts a stale status for
+    /// each feed without an advancing price for [`STALE_THRESHOLD`].
     fn mark_stale(&self) {
         for (id, feed) in &mut self.inner.lock().unwrap().feeds {
             if let Some(price) = &feed.latest {
@@ -369,11 +380,15 @@ impl Hub {
     }
 }
 
+/// Counts and logs an upstream disconnect without the error detail, which can
+/// contain credentials from the handshake.
 fn record_disconnect(hub: &Hub, endpoint: &str, failed: bool) {
     hub.metrics.reconnects.with_label_values(&[endpoint]).inc();
     tracing::warn!(endpoint, failed, "Pyth stream disconnected");
 }
 
+/// Returns a JSON string or number as a string; Pyth sends large integers in
+/// both representations.
 fn scalar(value: &Value) -> Option<String> {
     match value {
         Value::String(s) => Some(s.clone()),
@@ -381,11 +396,14 @@ fn scalar(value: &Value) -> Option<String> {
         _ => None,
     }
 }
+/// Builds a feed's status frame: stale flag plus the last accepted timestamp.
 fn status(id: u32, feed: &Feed) -> Value {
     json!({"type":"status", "feed_id":id, "stale":feed.stale,
         "last_timestamp_us":feed.latest.as_ref().map(|p| &p.timestamp_us)})
 }
 
+/// One accepted browser connection; dropping it releases the client and
+/// subscription metrics and this connection's per-IP slot.
 struct Permit {
     hub: Hub,
     ip: IpAddr,
@@ -411,6 +429,9 @@ impl Drop for Permit {
     }
 }
 
+/// Handler for `GET /pyth/ws`: rejects a disabled stream (503), a missing or
+/// foreign origin (403), and a capped IP (429), then upgrades the socket and
+/// hands it to [`browser`] with its connection permit.
 pub(super) async fn upgrade(
     State(proxy): State<super::PythProxy>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -533,6 +554,7 @@ fn apply_command(
     }
 }
 
+/// Sends one frame with a write timeout, counting a timeout as a slow client.
 async fn send(socket: &mut WebSocket, hub: &Hub, value: Value) -> anyhow::Result<()> {
     let result = timeout(WRITE_TIMEOUT, socket.send(Message::Text(value.to_string()))).await;
     if result.is_err() {
@@ -542,6 +564,9 @@ async fn send(socket: &mut WebSocket, hub: &Hub, value: Value) -> anyhow::Result
     Ok(())
 }
 
+/// Per-client event loop: enforces the subscribe deadline, heartbeat, and
+/// command rate limit, and fans hub events out to this socket until the client
+/// disconnects, falls behind, or the server shuts down.
 async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
     let subscriptions = &mut permit.feeds;
     let mut revisions = HashMap::new();
