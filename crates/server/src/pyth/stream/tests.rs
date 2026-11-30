@@ -188,6 +188,55 @@ async fn browser_receives_cache_live_frames_rejections_and_unsubscribe() {
 }
 
 #[tokio::test]
+async fn emptied_subscriptions_rearm_the_subscribe_deadline() {
+    let hub = hub();
+    hub.accept(&frame(1_000_000, json!("100"))).unwrap();
+    let (url, task) = server(hub.clone()).await;
+    let mut request = url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("Origin", "https://app.example".parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket
+        .send(UpstreamMessage::Text(
+            json!({"type":"subscribe", "feed_ids":[1]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        receive(&mut socket).await; // ack, cached price, status
+    }
+    // A subscribed socket survives past the deadline duration.
+    tokio::time::sleep(SUBSCRIBE_DEADLINE + Duration::from_millis(100)).await;
+    hub.accept(&frame(1_200_000, json!("101"))).unwrap();
+    assert_eq!(receive(&mut socket).await["price"], "101");
+    socket
+        .send(UpstreamMessage::Text(
+            json!({"type":"unsubscribe", "feed_ids":[1]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(receive(&mut socket).await["type"], "unsubscribed");
+    // Emptying the subscriptions re-arms the deadline: the server closes the
+    // socket instead of letting it idle forever.
+    timeout(Duration::from_secs(2), async {
+        loop {
+            match socket.next().await {
+                Some(Ok(UpstreamMessage::Close(_))) | Some(Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    task.abort();
+}
+
+#[tokio::test]
 async fn redundant_upstream_delivers_after_one_connection_closes() {
     async fn source() -> (
         String,

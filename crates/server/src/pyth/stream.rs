@@ -34,6 +34,10 @@ const STALE_THRESHOLD: Duration = Duration::from_secs(2);
 /// get an envelope dated further than this ahead of local time accepted.
 const MAX_AHEAD: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Clients must hold at least one subscription within this long of connecting,
+/// or of emptying their subscriptions, or be disconnected. Shortened under
+/// test so the deadline paths run in test time.
+const SUBSCRIBE_DEADLINE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 10_000 });
 const MAX_FEEDS: usize = 16;
 const MAX_CONNECTIONS: usize = 4096;
 const ENDPOINTS: [&str; 3] = [
@@ -273,6 +277,15 @@ impl Hub {
                         Some("streamUpdated") => self.accept(&value)?,
                         Some("error" | "subscriptionError") => {
                             anyhow::bail!("subscription rejected")
+                        }
+                        // `ignoreInvalidFeeds` keeps the stream alive, so an
+                        // unsupported configured feed would otherwise stay dark
+                        // silently.
+                        Some("subscribedWithInvalidFeedIdsIgnored") => {
+                            tracing::warn!(
+                                ignored = %value["ignoredInvalidFeedIds"],
+                                "Pyth subscription ignored invalid feed ids"
+                            );
                         }
                         _ => {}
                     }
@@ -551,7 +564,7 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
     let mut events = hub.events.subscribe();
     let mut ping = tokio::time::interval(Duration::from_secs(15));
     ping.tick().await;
-    let deadline = tokio::time::sleep(Duration::from_secs(10));
+    let deadline = tokio::time::sleep(SUBSCRIBE_DEADLINE);
     tokio::pin!(deadline);
     let mut subscribed = false;
     let mut command_window = Instant::now();
@@ -560,7 +573,8 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
     loop {
         tokio::select! {
             _ = hub.shutdown.cancelled() => break,
-            // Close clients that never subscribe to anything within the deadline.
+            // Close clients that hold no subscriptions when the deadline fires;
+            // emptying the subscriptions re-arms it below.
             _ = &mut deadline, if !subscribed => break,
             // Heartbeat: a client missing two consecutive pongs is gone.
             _ = ping.tick() => {
@@ -619,7 +633,10 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
                         continue;
                     };
                     let values = apply_command(command, &hub, subscriptions, &mut revisions);
-                    subscribed |= !subscriptions.is_empty();
+                    subscribed = !subscriptions.is_empty();
+                    if !subscribed {
+                        deadline.as_mut().reset(Instant::now() + SUBSCRIBE_DEADLINE);
+                    }
                     for value in values {
                         if send(&mut socket, &hub, value).await.is_err() {
                             return;
