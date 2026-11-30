@@ -125,10 +125,18 @@ impl PythProxy {
                     "Pyth WebSocket origins must be exact http(s) origins without paths"
                 );
             }
+            anyhow::ensure!(
+                !stream.feed_ids.is_empty(),
+                "Pyth WebSocket requires feed IDs (PYTH_WS_FEED_IDS)"
+            );
+            for id in &stream.feed_ids {
+                anyhow::ensure!(
+                    config.allowed_feed_ids.contains(id),
+                    "Pyth WebSocket feed {id} is not in PYTH_PRO_ALLOWED_FEED_IDS"
+                );
+            }
         }
-        let stream = config
-            .stream
-            .map(|stream_config| super::stream::Hub::new(&config.allowed_feed_ids, stream_config));
+        let stream = config.stream.map(super::stream::Hub::new);
         let stream_key = api_key
             .as_ref()
             .map(|key| key.trim().to_owned())
@@ -171,11 +179,7 @@ impl PythProxy {
             .time_to_live(config.chart_history.cache_ttl)
             .build();
         Ok(Self {
-            stream: if stream_key.is_some() && !config.allowed_feed_ids.is_empty() {
-                stream
-            } else {
-                None
-            },
+            stream: if stream_key.is_some() { stream } else { None },
             stream_key,
             client,
             allowed_feed_ids: Arc::new(config.allowed_feed_ids),

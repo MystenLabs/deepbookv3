@@ -180,11 +180,19 @@ async fn main() -> Result<(), anyhow::Error> {
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .collect();
+    let stream_feed_ids = std::env::var("PYTH_WS_FEED_IDS").unwrap_or_default();
+    let stream_feed_ids = stream_feed_ids
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()?;
     let stream = if stream_origins.is_empty() {
         None
     } else {
         Some(deepbook_server::pyth::PythStreamConfig {
             allowed_origins: stream_origins,
+            feed_ids: stream_feed_ids,
         })
     };
     let pyth_pro_config = PythProConfig {

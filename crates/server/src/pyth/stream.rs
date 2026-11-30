@@ -45,6 +45,9 @@ const ENDPOINTS: [&str; 3] = [
 #[derive(Clone, Debug)]
 pub struct PythStreamConfig {
     pub allowed_origins: Vec<String>,
+    /// Feeds relayed over the socket. Kept a subset of the HTTP allowlist so a
+    /// missed expiry frame stays recoverable through the historical route.
+    pub feed_ids: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -139,11 +142,12 @@ impl StreamMetrics {
 impl Hub {
     /// Creates a hub tracking the allowlisted feeds, each initially stale with
     /// no cached price, and no browser connections.
-    pub(super) fn new(ids: &[u32], config: PythStreamConfig) -> Self {
+    pub(super) fn new(config: PythStreamConfig) -> Self {
         let (events, _) = broadcast::channel(QUEUE_SIZE);
         Self {
             inner: Arc::new(Mutex::new(Inner {
-                feeds: ids
+                feeds: config
+                    .feed_ids
                     .iter()
                     .map(|id| {
                         (

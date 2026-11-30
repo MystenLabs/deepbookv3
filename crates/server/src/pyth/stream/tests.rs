@@ -3,12 +3,10 @@
 use super::*;
 
 fn hub() -> Hub {
-    Hub::new(
-        &[1, 11],
-        PythStreamConfig {
-            allowed_origins: vec!["https://app.example".into()],
-        },
-    )
+    Hub::new(PythStreamConfig {
+        allowed_origins: vec!["https://app.example".into()],
+        feed_ids: vec![1, 11],
+    })
 }
 fn frame(timestamp: u64, price: Value) -> Value {
     json!({"type":"streamUpdated", "parsed":{"timestampUs":timestamp.to_string(), "priceFeeds":[{
@@ -312,8 +310,10 @@ async fn connection_cap_rejects_extra_connections_and_releases_permits() {
 fn rejects_bad_origins() {
     for origin in ["*", "https://app.example/path", "https://app.example/"] {
         let config = crate::pyth::PythProConfig {
+            allowed_feed_ids: vec![1],
             stream: Some(PythStreamConfig {
                 allowed_origins: vec![origin.into()],
+                feed_ids: vec![1],
             }),
             ..Default::default()
         };
@@ -324,6 +324,27 @@ fn rejects_bad_origins() {
         )
         .is_err());
     }
+}
+
+#[test]
+fn stream_feeds_must_be_a_nonempty_subset_of_the_http_allowlist() {
+    let proxy = |stream_ids: Vec<u32>| {
+        crate::pyth::PythProxy::new(
+            url::Url::parse("http://localhost").unwrap(),
+            Some("test".into()),
+            crate::pyth::PythProConfig {
+                allowed_feed_ids: vec![1, 11],
+                stream: Some(PythStreamConfig {
+                    allowed_origins: vec!["https://app.example".into()],
+                    feed_ids: stream_ids,
+                }),
+                ..Default::default()
+            },
+        )
+    };
+    assert!(proxy(vec![]).is_err());
+    assert!(proxy(vec![1, 999]).is_err());
+    assert!(proxy(vec![1]).unwrap().stream.is_some());
 }
 
 #[tokio::test]
