@@ -57,8 +57,16 @@ struct Price {
     feed_id: u32,
     price: String,
     exponent: i16,
-    timestamp_us: String,
-    feed_update_us: String,
+    // Browsers lose precision on large JSON numbers, so the wire carries
+    // microsecond timestamps as strings while the hub keeps them numeric.
+    #[serde(serialize_with = "as_string")]
+    timestamp_us: u64,
+    #[serde(serialize_with = "as_string")]
+    feed_update_us: u64,
+}
+
+fn as_string<S: serde::Serializer>(value: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(value)
 }
 
 struct Feed {
@@ -189,7 +197,8 @@ impl Hub {
                         _ = hub.shutdown.cancelled() => break,
                         result = hub.upstream(endpoint, &key) => {
                             // Do not log upstream errors: handshake errors can contain credentials.
-                            self::record_disconnect(&hub, endpoint, result.is_err());
+                            hub.metrics.reconnects.with_label_values(&[endpoint]).inc();
+                            tracing::warn!(endpoint, failed = result.is_err(), "Pyth stream disconnected");
                         }
                     }
                     if started.elapsed() > Duration::from_secs(30) {
@@ -328,7 +337,7 @@ impl Hub {
             if feed
                 .latest
                 .as_ref()
-                .is_some_and(|last| timestamp <= last.timestamp_us.parse::<u64>().unwrap())
+                .is_some_and(|last| timestamp <= last.timestamp_us)
             {
                 self.metrics.duplicates.inc();
                 continue;
@@ -338,8 +347,8 @@ impl Hub {
                 feed_id: id,
                 price,
                 exponent,
-                timestamp_us: timestamp.to_string(),
-                feed_update_us: generated.to_string(),
+                timestamp_us: timestamp,
+                feed_update_us: generated,
             };
             feed.latest = Some(price.clone());
             feed.received = Instant::now();
@@ -368,7 +377,7 @@ impl Hub {
                 self.metrics
                     .lag
                     .with_label_values(&[&id.to_string()])
-                    .set(now - price.timestamp_us.parse::<u64>().unwrap() as f64 / 1_000_000.0);
+                    .set(now - price.timestamp_us as f64 / 1_000_000.0);
             }
             if !feed.stale && feed.received.elapsed() >= STALE_THRESHOLD {
                 feed.stale = true;
@@ -378,13 +387,6 @@ impl Hub {
             }
         }
     }
-}
-
-/// Counts and logs an upstream disconnect without the error detail, which can
-/// contain credentials from the handshake.
-fn record_disconnect(hub: &Hub, endpoint: &str, failed: bool) {
-    hub.metrics.reconnects.with_label_values(&[endpoint]).inc();
-    tracing::warn!(endpoint, failed, "Pyth stream disconnected");
 }
 
 /// Returns a JSON string or number as a string; Pyth sends large integers in
@@ -399,7 +401,7 @@ fn scalar(value: &Value) -> Option<String> {
 /// Builds a feed's status frame: stale flag plus the last accepted timestamp.
 fn status(id: u32, feed: &Feed) -> Value {
     json!({"type":"status", "feed_id":id, "stale":feed.stale,
-        "last_timestamp_us":feed.latest.as_ref().map(|p| &p.timestamp_us)})
+        "last_timestamp_us":feed.latest.as_ref().map(|p| p.timestamp_us.to_string())})
 }
 
 /// One accepted browser connection; dropping it releases the client and
@@ -562,36 +564,67 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
             _ = &mut deadline, if !subscribed => break,
             // Heartbeat: a client missing two consecutive pongs is gone.
             _ = ping.tick() => {
-                if missed_pongs >= 2 { break; }
+                if missed_pongs >= 2 {
+                    break;
+                }
                 missed_pongs += 1;
-                if !matches!(timeout(WRITE_TIMEOUT, socket.send(Message::Ping(vec![]))).await, Ok(Ok(()))) { break; }
+                let ping = timeout(WRITE_TIMEOUT, socket.send(Message::Ping(vec![]))).await;
+                if !matches!(ping, Ok(Ok(()))) {
+                    break;
+                }
             }
             // Fan-out: forward subscribed feeds' frames newer than this client's snapshot.
             event = events.recv() => match event {
-                Ok((id, revision, value)) if subscriptions.contains(&id) && revision > revisions.get(&id).copied().unwrap_or_default() => {
+                Ok((id, revision, value))
+                    if subscriptions.contains(&id)
+                        && revision > revisions.get(&id).copied().unwrap_or_default() =>
+                {
                     revisions.insert(id, revision);
-                    if send(&mut socket, &hub, value).await.is_err() { break; }
-                },
-                Ok(_) => {},
+                    if send(&mut socket, &hub, value).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(_) => {}
                 // Never silently drop a boundary frame for a slow reader.
-                Err(_) => { hub.metrics.slow_clients.inc(); break },
+                Err(_) => {
+                    hub.metrics.slow_clients.inc();
+                    break;
+                }
             },
             // Client traffic: pongs, pings, and subscribe/unsubscribe commands.
             message = socket.recv() => match message {
                 Some(Ok(Message::Pong(_))) => missed_pongs = 0,
                 Some(Ok(Message::Ping(_))) => {}, // Axum queues the pong automatically.
                 Some(Ok(Message::Text(text))) => {
-                    // At most ten commands per rolling one-second window.
-                    if command_window.elapsed() >= Duration::from_secs(1) { command_window = Instant::now(); command_count = 0; }
+                    // At most ten commands per fixed one-second window, reset a
+                    // second after it opens: a burst straddling the boundary can
+                    // briefly double the rate, which is fine for a cap this small.
+                    if command_window.elapsed() >= Duration::from_secs(1) {
+                        command_window = Instant::now();
+                        command_count = 0;
+                    }
                     command_count += 1;
-                    if command_count > 10 { break; }
+                    if command_count > 10 {
+                        break;
+                    }
                     let Ok(command) = serde_json::from_str::<Command>(&text) else {
-                        if send(&mut socket, &hub, json!({"type":"error","code":"invalid_message","message":"expected subscribe or unsubscribe with feed_ids"})).await.is_err() { break; }
+                        let error = json!({
+                            "type": "error",
+                            "code": "invalid_message",
+                            "message": "expected subscribe or unsubscribe with feed_ids",
+                        });
+                        if send(&mut socket, &hub, error).await.is_err() {
+                            break;
+                        }
                         continue;
                     };
                     let values = apply_command(command, &hub, subscriptions, &mut revisions);
                     subscribed |= !subscriptions.is_empty();
-                    for value in values { if send(&mut socket, &hub, value).await.is_err() { return; } }
+                    for value in values {
+                        if send(&mut socket, &hub, value).await.is_err() {
+                            return;
+                        }
+                    }
                 }
                 _ => break,
             }

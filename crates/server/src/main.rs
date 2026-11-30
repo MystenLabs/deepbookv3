@@ -173,28 +173,10 @@ async fn main() -> Result<(), anyhow::Error> {
     // Read the secret from the environment only so it never needs to appear in
     // process arguments or clap's help output.
     let pyth_pro_api_key = std::env::var("PYTH_PRO_API_KEY").ok();
-    let stream_origins = std::env::var("PYTH_WS_ALLOWED_ORIGINS").unwrap_or_default();
-    let stream_origins: Vec<String> = stream_origins
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect();
-    let stream_feed_ids = std::env::var("PYTH_WS_FEED_IDS").unwrap_or_default();
-    let stream_feed_ids = stream_feed_ids
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::parse::<u32>)
-        .collect::<Result<Vec<_>, _>>()?;
-    let stream = if stream_origins.is_empty() {
-        None
-    } else {
-        Some(deepbook_server::pyth::PythStreamConfig {
-            allowed_origins: stream_origins,
-            feed_ids: stream_feed_ids,
-        })
-    };
+    let stream = pyth_stream_config(
+        &std::env::var("PYTH_WS_ALLOWED_ORIGINS").unwrap_or_default(),
+        &std::env::var("PYTH_WS_FEED_IDS").unwrap_or_default(),
+    )?;
     let pyth_pro_config = PythProConfig {
         stream,
         allowed_feed_ids: pyth_pro_allowed_feed_ids,
@@ -233,10 +215,50 @@ async fn main() -> Result<(), anyhow::Error> {
     Ok(())
 }
 
+/// Parses the relay configuration from the two environment values. No origins
+/// means the relay is disabled, and a disabled relay ignores the feed list
+/// entirely so a stray `PYTH_WS_FEED_IDS` value cannot block server startup.
+fn pyth_stream_config(
+    origins: &str,
+    feed_ids: &str,
+) -> Result<Option<deepbook_server::pyth::PythStreamConfig>, anyhow::Error> {
+    let allowed_origins: Vec<String> = origins
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if allowed_origins.is_empty() {
+        return Ok(None);
+    }
+    let feed_ids = feed_ids
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(deepbook_server::pyth::PythStreamConfig {
+        allowed_origins,
+        feed_ids,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::Args;
     use clap::CommandFactory;
+
+    #[test]
+    fn disabled_relay_ignores_malformed_feed_ids() {
+        assert!(super::pyth_stream_config("", "not-a-number")
+            .unwrap()
+            .is_none());
+        assert!(super::pyth_stream_config("https://app.example", "not-a-number").is_err());
+        let config = super::pyth_stream_config("https://app.example", "1, 11")
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.feed_ids, vec![1, 11]);
+    }
 
     #[test]
     fn help_hides_admin_tokens() {
