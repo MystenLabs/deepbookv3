@@ -294,6 +294,38 @@ fun pair_state_reports_registration_and_enabled() {
 // === Pause-safe reduce-only ===
 
 #[test]
+fun margin_pool_count_counts_every_pool_while_paused() {
+    // One pool through the cap-returning create and one through the old one.
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    assert_eq!(registry.margin_pool_count(), 0);
+
+    let margin_pool_cap = margin_pool::create_margin_pool_with_cap<USDC>(
+        &mut registry,
+        &maintainer_cap,
+        test_helpers::default_protocol_config(),
+        &clock,
+        scenario.ctx(),
+    );
+    margin_pool::create_margin_pool<USDT>(
+        &mut registry,
+        test_helpers::default_protocol_config(),
+        &maintainer_cap,
+        &clock,
+        scenario.ctx(),
+    );
+    assert_eq!(registry.margin_pool_count(), 2);
+
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+    assert_eq!(registry.margin_pool_count(), 2);
+
+    destroy(margin_pool_cap);
+    destroy(pause_cap);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test]
 fun disable_deepbook_pool_ungated_closes_pair_while_margin_paused() {
     let (
         mut scenario,
