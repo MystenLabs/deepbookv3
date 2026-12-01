@@ -559,8 +559,7 @@ public fun propose_enable_deepbook_pool<BaseAsset, QuoteAsset>(
             admin_lock::object_key(pair_risk_kind!(), pool_id),
             admin_lock::object_key(pair_on_kind!(), pool_id),
         ],
-        EnableDeepbookPool<BaseAsset,
-        QuoteAsset> { pool_id },
+        EnableDeepbookPool<BaseAsset, QuoteAsset> { pool_id },
         clock,
     )
 }
@@ -595,7 +594,6 @@ public fun propose_enable_deepbook_pool_for_loan<Asset>(
     let (registered, _) = registry.pair_state(deepbook_pool_id);
     assert!(registered, EPairNotRegistered);
     assert!(lock.is_seeded(margin_pool_id), ENotSeeded);
-    lock.assert_has_margin_pool_cap(margin_pool_id);
     lock.propose(
         proposer_cap,
         admin_lock::margin_role!(),
@@ -835,7 +833,6 @@ public fun propose_update_margin_pool_config<Asset>(
     clock: &Clock,
 ): u64 {
     let margin_pool_id = margin_pool.id();
-    lock.assert_has_margin_pool_cap(margin_pool_id);
     lock.propose(
         proposer_cap,
         admin_lock::margin_role!(),
@@ -873,7 +870,6 @@ public fun propose_update_interest_params<Asset>(
     clock: &Clock,
 ): u64 {
     let margin_pool_id = margin_pool.id();
-    lock.assert_has_margin_pool_cap(margin_pool_id);
     lock.propose(
         proposer_cap,
         admin_lock::margin_role!(),

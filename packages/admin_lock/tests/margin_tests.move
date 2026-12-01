@@ -695,38 +695,6 @@ fun fee_withdrawals_pay_out_what_accrued() {
     test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
 }
 
-#[test, expected_failure(abort_code = admin_lock::EMissingMarginPoolCap)]
-fun margin_pool_the_lock_cant_control_aborts() {
-    // A margin pool created before the install, whose cap stays outside.
-    let (mut scenario, clock, ids, staged) = test_env::stage();
-    let mut margin_registry = scenario.take_shared_by_id<MarginRegistry>(ids.margin_registry());
-    let sui_pool_id = margin_pool::create_margin_pool<SUI>(
-        &mut margin_registry,
-        test_helpers::default_protocol_config(),
-        staged.staged_maintainer_cap(),
-        &clock,
-        scenario.ctx(),
-    );
-    return_shared(margin_registry);
-    scenario.next_tx(test_env::publisher());
-    let caps = test_env::install(&mut scenario, &ids, staged);
-    let mut lock = scenario.take_shared_by_id<AdminLock>(ids.lock());
-    let sui_pool = scenario.take_shared_by_id<MarginPool<SUI>>(sui_pool_id);
-    margin::propose_update_interest_params(
-        &mut lock,
-        caps.margin(),
-        &sui_pool,
-        protocol_config::new_interest_config(
-            NEW_BASE_RATE,
-            test_constants::base_slope(),
-            test_constants::optimal_utilization(),
-            test_constants::excess_slope(),
-        ),
-        &clock,
-    );
-    abort 999
-}
-
 #[test]
 fun margin_pool_config_runs_after_48h() {
     let (mut scenario, mut clock, ids, caps) = test_env::setup();

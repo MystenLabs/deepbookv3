@@ -392,14 +392,15 @@ public fun deposit_maintainer_cap(
     self.add_maintainer_cap(maintainer_cap);
 }
 
-/// Checks every `MaintainerCap` margin accepts and every expected
-/// `MarginPoolCap` is inside, then uses up the `InstallCap`. Nothing else in
-/// the lock works until this runs.
+/// Checks the lock holds every `MaintainerCap` margin accepts and the
+/// `MarginPoolCap` of every margin pool margin has registered, then uses up
+/// the `InstallCap`. Nothing else in the lock works until this runs. The
+/// caller lists the margin pools, because the lock can't list its own fields.
 public fun finish_install(
     self: &mut AdminLock,
     install_cap: InstallCap,
     margin_registry: &MarginRegistry,
-    expected_margin_pool_ids: vector<ID>,
+    margin_pool_ids: vector<ID>,
 ) {
     assert!(self.fast_paths.length() == 2, ENotInstalled);
     let allowed = margin_registry.allowed_maintainers();
@@ -408,8 +409,12 @@ public fun finish_install(
             && self.active_maintainers.keys().all!(|id| allowed.contains(id)),
         EMaintainersMismatch,
     );
-    expected_margin_pool_ids.do!(|margin_pool_id| {
-        assert!(self.has_margin_pool_cap(margin_pool_id), EMissingMarginPoolCap);
+    // Each margin pool has exactly one `MarginPoolCap`, which can't be revoked.
+    // `from_keys` rejects a repeated id.
+    let margin_pool_ids = vec_set::from_keys(margin_pool_ids);
+    assert!(margin_pool_ids.length() == margin_registry.margin_pool_count(), EMissingMarginPoolCap);
+    margin_pool_ids.keys().do_ref!(|margin_pool_id| {
+        assert!(self.has_margin_pool_cap(*margin_pool_id), EMissingMarginPoolCap);
     });
     let InstallCap { id } = install_cap;
     id.delete();
@@ -513,12 +518,8 @@ public(package) fun liquidation_admin_cap(self: &AdminLock): &LiquidationAdminCa
     dof::borrow(&self.id, LiquidationAdminKey())
 }
 
-public(package) fun assert_has_margin_pool_cap(self: &AdminLock, margin_pool_id: ID) {
-    assert!(self.has_margin_pool_cap(margin_pool_id), EMissingMarginPoolCap);
-}
-
+/// After the install the lock holds every margin pool's cap.
 public(package) fun margin_pool_cap(self: &AdminLock, margin_pool_id: ID): &MarginPoolCap {
-    self.assert_has_margin_pool_cap(margin_pool_id);
     dof::borrow(&self.id, MarginPoolCapKey(margin_pool_id))
 }
 

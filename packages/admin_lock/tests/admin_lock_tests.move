@@ -29,7 +29,7 @@ use deepbook::{constants, pool::Pool, registry::{Self, Registry}};
 use deepbook_margin::{
     margin_constants,
     margin_pool::{Self, MarginPool},
-    margin_registry::{Self, MarginRegistry, MaintainerCap},
+    margin_registry::{Self, MarginRegistry, MaintainerCap, MarginPoolCap},
     test_constants::{BTC, USDC},
     test_helpers
 };
@@ -39,7 +39,8 @@ use sui::{
     clock::Clock,
     event,
     package::{Self, UpgradeCap},
-    test_scenario::{Self, Scenario, return_shared}
+    test_scenario::{Self, Scenario, return_shared},
+    vec_set
 };
 use upgrade_lock::upgrade_lock::{
     Self,
@@ -475,14 +476,67 @@ fun finish_without_every_maintainer_aborts() {
     abort 999
 }
 
+/// Creates a margin pool before the install, as Mainnet has them, and keeps
+/// its cap outside the lock. Ends the transaction.
+fun create_margin_pool_before_install<Asset>(
+    scenario: &mut Scenario,
+    ids: &Ids,
+    staged: &Staged,
+    clock: &Clock,
+): MarginPoolCap {
+    let mut margin_registry = scenario.take_shared_by_id<MarginRegistry>(ids.margin_registry());
+    let margin_pool_cap = margin_pool::create_margin_pool_with_cap<Asset>(
+        &mut margin_registry,
+        staged.staged_maintainer_cap(),
+        test_helpers::default_protocol_config(),
+        clock,
+        scenario.ctx(),
+    );
+    return_shared(margin_registry);
+    scenario.next_tx(test_env::publisher());
+    margin_pool_cap
+}
+
 #[test, expected_failure(abort_code = admin_lock::EMissingMarginPoolCap)]
-fun finish_without_an_expected_margin_pool_cap_aborts() {
-    let (mut scenario, _clock, ids, staged) = test_env::stage();
+fun finish_without_every_margin_pool_cap_aborts() {
+    // Margin has one pool, and the plan leaves it out.
+    let (mut scenario, clock, ids, staged) = test_env::stage();
+    let _usdc_cap = create_margin_pool_before_install<USDC>(&mut scenario, &ids, &staged, &clock);
     let (_caps, install_cap, maintainer_cap) = install_default(&mut scenario, &ids, staged);
     scenario.next_tx(test_env::publisher());
     let (mut lock, _upgrade_locks, _registry, margin_registry) = test_env::take(&scenario, &ids);
     lock.deposit_maintainer_cap(&install_cap, maintainer_cap);
-    lock.finish_install(install_cap, &margin_registry, vector[ids.registry()]);
+    lock.finish_install(install_cap, &margin_registry, vector[]);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::EMissingMarginPoolCap)]
+fun finish_with_a_listed_cap_left_outside_aborts() {
+    // The plan lists the pool, but its cap was never deposited.
+    let (mut scenario, clock, ids, staged) = test_env::stage();
+    let usdc_cap = create_margin_pool_before_install<USDC>(&mut scenario, &ids, &staged, &clock);
+    let (_caps, install_cap, maintainer_cap) = install_default(&mut scenario, &ids, staged);
+    scenario.next_tx(test_env::publisher());
+    let (mut lock, _upgrade_locks, _registry, margin_registry) = test_env::take(&scenario, &ids);
+    lock.deposit_maintainer_cap(&install_cap, maintainer_cap);
+    lock.finish_install(install_cap, &margin_registry, vector[usdc_cap.margin_pool_id()]);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = vec_set::EKeyAlreadyExists)]
+fun finish_with_a_repeated_margin_pool_aborts() {
+    // Two pools, only one cap deposited, and that pool listed twice.
+    let (mut scenario, clock, ids, staged) = test_env::stage();
+    let usdc_cap = create_margin_pool_before_install<USDC>(&mut scenario, &ids, &staged, &clock);
+    let _btc_cap = create_margin_pool_before_install<BTC>(&mut scenario, &ids, &staged, &clock);
+    let usdc_pool_id = usdc_cap.margin_pool_id();
+    let (_caps, install_cap, maintainer_cap) = install_default(&mut scenario, &ids, staged);
+    scenario.next_tx(test_env::publisher());
+    let (mut lock, _upgrade_locks, _registry, margin_registry) = test_env::take(&scenario, &ids);
+    let usdc_pool = scenario.take_shared_by_id<MarginPool<USDC>>(usdc_pool_id);
+    lock.deposit_margin_pool_cap(&install_cap, usdc_cap, &usdc_pool);
+    lock.deposit_maintainer_cap(&install_cap, maintainer_cap);
+    lock.finish_install(install_cap, &margin_registry, vector[usdc_pool_id, usdc_pool_id]);
     abort 999
 }
 
