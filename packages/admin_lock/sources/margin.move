@@ -552,6 +552,7 @@ public fun propose_enable_deepbook_pool<BaseAsset, QuoteAsset>(
     let (registered, on) = registry.pair_state(pool_id);
     assert!(registered, EPairNotRegistered);
     assert!(!on, EPairAlreadyOn);
+    let action = EnableDeepbookPool<BaseAsset, QuoteAsset> { pool_id };
     lock.propose(
         proposer_cap,
         admin_lock::margin_role!(),
@@ -559,7 +560,7 @@ public fun propose_enable_deepbook_pool<BaseAsset, QuoteAsset>(
             admin_lock::object_key(pair_risk_kind!(), pool_id),
             admin_lock::object_key(pair_on_kind!(), pool_id),
         ],
-        EnableDeepbookPool<BaseAsset, QuoteAsset> { pool_id },
+        action,
         clock,
     )
 }
