@@ -10,11 +10,9 @@ deepbook_margin = { local = "../deepbook_margin" }
 margin_liquidation = { local = "../margin_liquidation" }
 upgrade_lock = { local = "../upgrade_lock" }
 
-# Margin's Pyth dependencies, declared the same way so margin's test helpers
-# build in this package's tests.
+# Margin's Pyth dependency, declared the same way so this package's tests can
+# extend `pyth::price_info` the way margin's test helpers expect.
 pyth = { git = "https://github.com/pyth-network/pyth-crosschain.git", subdir = "target_chains/sui/contracts", rev = "sui-contract-mainnet" }
-pyth_upgraded = { git = "https://github.com/pyth-network/pyth-crosschain.git", subdir = "target_chains/sui/contracts", rev = "sui-pro-compatible-contract-mainnet", rename-from = "pyth" }
 
 [dep-replacements.testnet]
 pyth = { git = "https://github.com/pyth-network/pyth-crosschain.git", subdir = "target_chains/sui/contracts", rev = "sui-contract-testnet" }
-pyth_upgraded = { git = "https://github.com/pyth-network/pyth-crosschain.git", subdir = "target_chains/sui/contracts", rev = "sui-pro-compatible-contract-testnet", rename-from = "pyth" }
