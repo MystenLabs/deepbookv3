@@ -999,6 +999,98 @@ fun lock_on_an_old_version_aborts() {
     abort 999
 }
 
+#[test, expected_failure(abort_code = upgrade_lock::EVersionNotCurrent)]
+fun install_on_an_old_version_aborts() {
+    let mut scenario = test_scenario::begin(PUBLISHER);
+    let lock_id = publish_lock(&mut scenario);
+    let mut lock = scenario.take_shared_by_id<UpgradeLocks>(lock_id);
+    lock.set_version_for_testing(NEWER_LOCK_VERSION);
+    let own_proposer = lock.install(
+        scenario.take_from_sender<InstallCap>(),
+        package::test_publish(own_package_id(), scenario.ctx()),
+        scenario.ctx(),
+    );
+
+    destroy(own_proposer);
+    destroy(lock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = upgrade_lock::EVersionNotCurrent)]
+fun receive_on_an_old_version_aborts() {
+    let (mut scenario, mut lock, own_proposer, mut clock) = setup();
+    let (core_cap_id, core_proposer) = lock_core(&mut lock, &own_proposer, &mut scenario);
+    let old_lock_id = object::id(&lock);
+    test_scenario::return_shared(lock);
+    let (new_lock_id, new_own_proposer) = install_second_lock(&mut scenario);
+
+    let mut old_lock = scenario.take_shared_by_id<UpgradeLocks>(old_lock_id);
+    old_lock.propose_release(&core_proposer, new_lock_id.to_address(), &clock);
+    clock.increment_for_testing(DELAY_MS);
+    old_lock.release(core_cap_id, &clock);
+    test_scenario::return_shared(old_lock);
+    scenario.next_tx(PUBLISHER);
+
+    let mut new_lock = scenario.take_shared_by_id<UpgradeLocks>(new_lock_id);
+    new_lock.set_version_for_testing(NEWER_LOCK_VERSION);
+    let new_core_proposer = new_lock.receive(
+        &new_own_proposer,
+        test_scenario::receiving_ticket_by_id<UpgradeCap>(core_cap_id),
+        scenario.ctx(),
+    );
+
+    destroy(new_core_proposer);
+    destroy(new_own_proposer);
+    destroy(core_proposer);
+    destroy(own_proposer);
+    destroy(new_lock);
+    destroy(clock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = upgrade_lock::EVersionNotCurrent)]
+fun cancel_on_an_old_version_aborts() {
+    let (mut scenario, mut lock, own_proposer, clock) = setup();
+    let (_, core_proposer) = lock_core(&mut lock, &own_proposer, &mut scenario);
+    lock.propose_upgrade(&core_proposer, DIGEST, &clock);
+    lock.set_version_for_testing(NEWER_LOCK_VERSION);
+    lock.cancel(&core_proposer);
+
+    destroy(core_proposer);
+    destroy(own_proposer);
+    destroy(lock);
+    destroy(clock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = upgrade_lock::EVersionNotCurrent)]
+fun propose_release_on_an_old_version_aborts() {
+    let (mut scenario, mut lock, own_proposer, clock) = setup();
+    let (_, core_proposer) = lock_core(&mut lock, &own_proposer, &mut scenario);
+    lock.set_version_for_testing(NEWER_LOCK_VERSION);
+    lock.propose_release(&core_proposer, NEW_LOCK, &clock);
+
+    destroy(core_proposer);
+    destroy(own_proposer);
+    destroy(lock);
+    destroy(clock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = upgrade_lock::EVersionNotCurrent)]
+fun propose_burn_on_an_old_version_aborts() {
+    let (mut scenario, mut lock, own_proposer, clock) = setup();
+    let (_, core_proposer) = lock_core(&mut lock, &own_proposer, &mut scenario);
+    lock.set_version_for_testing(NEWER_LOCK_VERSION);
+    lock.propose_burn(&core_proposer, &clock);
+
+    destroy(core_proposer);
+    destroy(own_proposer);
+    destroy(lock);
+    destroy(clock);
+    abort 999
+}
+
 /// Reads skip the version gate, so packages linking an older version of the
 /// lock can still read it.
 #[test]
