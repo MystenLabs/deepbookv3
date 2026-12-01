@@ -37,6 +37,10 @@ const LOWER_LIQUIDATION: u64 = 1_080_000_000;
 const DEFAULT_MIN_OPEN: u64 = 1_175_000_000; // midpoint of 1.10 and 1.25
 const HIGHER_MIN_OPEN: u64 = 1_200_000_000;
 const LOWER_MIN_OPEN: u64 = 1_150_000_000;
+// A min open override at the min borrow ratio, and a min borrow that would
+// leave it out of range.
+const MIN_OPEN_AT_MIN_BORROW: u64 = 1_250_000_000;
+const LOWER_MIN_BORROW: u64 = 1_200_000_000;
 // Margin's defaults: 5% price tolerance, 5 minute price age, 3 day order TTL.
 const DEFAULT_TOLERANCE: u64 = 50_000_000;
 const TIGHTER_TOLERANCE: u64 = 20_000_000;
@@ -1423,6 +1427,52 @@ fun risk_update_voids_a_pending_min_open_loosen() {
         min_open_id,
         &clock,
     );
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::ESettingChanged)]
+fun min_open_tightening_voids_a_pending_risk_update() {
+    // The risk update lowers min borrow to 1.20, which would leave a 1.25 min
+    // open override out of range, so margin would fall back to the 1.15
+    // midpoint. Tightening min open first voids the update.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, mut margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let (mut pool, _btc_pool, _usdc_pool) = test_env::setup_pair<BTC, USDC>(
+        &mut lock,
+        &caps,
+        &ids,
+        &mut registry,
+        &mut margin_registry,
+        &clock,
+        &mut scenario,
+    );
+    enable_pair(&mut lock, &caps, &mut margin_registry, &mut pool, &mut clock);
+    let risk_id = margin::propose_update_risk_params(
+        &mut lock,
+        caps.margin(),
+        &margin_registry,
+        &pool,
+        test_constants::min_withdraw_risk_ratio(),
+        LOWER_MIN_BORROW,
+        test_constants::liquidation_risk_ratio(),
+        test_constants::target_liquidation_risk_ratio(),
+        test_constants::user_liquidation_reward(),
+        test_constants::pool_liquidation_reward(),
+        &clock,
+    );
+    margin::tighten_min_open_risk_ratio(
+        &mut lock,
+        caps.margin(),
+        &mut margin_registry,
+        &pool,
+        MIN_OPEN_AT_MIN_BORROW,
+        &clock,
+    );
+    clock.increment_for_testing(DELAY_MS);
+    margin::execute_update_risk_params(&mut lock, &mut margin_registry, &mut pool, risk_id, &clock);
     abort 999
 }
 

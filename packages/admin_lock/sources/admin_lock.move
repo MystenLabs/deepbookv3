@@ -796,14 +796,14 @@ fun install_inner(
 
     let core_versions = core_registry.allowed_versions();
     let margin_versions = margin_registry.allowed_versions();
-    assert!(same_set(core_versions.keys(), &expected_core_versions), EVersionsMismatch);
-    assert!(same_set(margin_versions.keys(), &expected_margin_versions), EVersionsMismatch);
+    assert!(same_set(core_versions.keys(), expected_core_versions), EVersionsMismatch);
+    assert!(same_set(margin_versions.keys(), expected_margin_versions), EVersionsMismatch);
     assert!(
-        same_set(core_registry.allowed_pause_caps().keys(), &expected_core_pause_caps),
+        same_set(core_registry.allowed_pause_caps().keys(), expected_core_pause_caps),
         EPauseCapsMismatch,
     );
     assert!(
-        same_set(margin_registry.allowed_pause_caps().keys(), &expected_margin_pause_caps),
+        same_set(margin_registry.allowed_pause_caps().keys(), expected_margin_pause_caps),
         EPauseCapsMismatch,
     );
 
@@ -916,8 +916,11 @@ fun compatible_policy(): u8 { 0 }
 
 fun original_package<T>(): ID { object::id_from_address(type_name::original_id<T>()) }
 
-fun same_set<T: copy + drop>(actual: &vector<T>, expected: &vector<T>): bool {
-    actual.length() == expected.length() && expected.all!(|item| actual.contains(item))
+/// Whether `expected` holds exactly the items in `actual`, which has no
+/// repeats. `from_keys` aborts on a repeated expected item.
+fun same_set<T: copy + drop>(actual: &vector<T>, expected: vector<T>): bool {
+    let expected = vec_set::from_keys(expected);
+    actual.length() == expected.length() && expected.keys().all!(|item| actual.contains(item))
 }
 
 fun max_of(values: &vector<u64>): u64 {

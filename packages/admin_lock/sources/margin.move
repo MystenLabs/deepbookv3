@@ -559,7 +559,8 @@ public fun propose_enable_deepbook_pool<BaseAsset, QuoteAsset>(
             admin_lock::object_key(pair_risk_kind!(), pool_id),
             admin_lock::object_key(pair_on_kind!(), pool_id),
         ],
-        EnableDeepbookPool<BaseAsset, QuoteAsset> { pool_id },
+        EnableDeepbookPool<BaseAsset,
+        QuoteAsset> { pool_id },
         clock,
     )
 }
@@ -1070,9 +1071,13 @@ public fun execute_mint_pause_cap(
 }
 
 // === Private Functions ===
+/// A risk update depends on the pair's risk numbers, its on/off state, and its
+/// min open override, which margin ignores once new numbers leave it out of
+/// range.
 fun risk_keys(pool_id: ID): vector<admin_lock::CounterKey> {
     vector[
         admin_lock::object_key(pair_risk_kind!(), pool_id),
         admin_lock::object_key(pair_on_kind!(), pool_id),
+        admin_lock::object_key(min_open_kind!(), pool_id),
     ]
 }

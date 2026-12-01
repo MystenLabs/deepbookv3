@@ -337,6 +337,50 @@ fun install_with_other_margin_pause_caps_aborts() {
     abort 999
 }
 
+#[test, expected_failure(abort_code = vec_set::EKeyAlreadyExists)]
+fun install_with_a_repeated_core_version_aborts() {
+    // Core allows the current version and the one before it, and the plan
+    // names the current one twice.
+    let (mut scenario, _clock, ids, staged) = test_env::stage();
+    let mut registry = scenario.take_shared_by_id<Registry>(ids.registry());
+    registry.enable_version(core_version() - 1, staged.deepbook_admin_cap());
+    return_shared(registry);
+    scenario.next_tx(test_env::publisher());
+    let (_caps, _install_cap, _maintainer_cap) = install_plan(
+        &mut scenario,
+        &ids,
+        staged,
+        ids.own_cap(),
+        ids.vault_cap(),
+        vector[core_version(), core_version()],
+        vector[ids.core_pause_cap()],
+        vector[margin_version()],
+        vector[ids.margin_pause_cap()],
+    );
+    abort 999
+}
+
+#[test, expected_failure(abort_code = vec_set::EKeyAlreadyExists)]
+fun install_with_a_repeated_margin_version_aborts() {
+    let (mut scenario, _clock, ids, staged) = test_env::stage();
+    let mut margin_registry = scenario.take_shared_by_id<MarginRegistry>(ids.margin_registry());
+    margin_registry.enable_version(margin_version() - 1, staged.margin_admin_cap());
+    return_shared(margin_registry);
+    scenario.next_tx(test_env::publisher());
+    let (_caps, _install_cap, _maintainer_cap) = install_plan(
+        &mut scenario,
+        &ids,
+        staged,
+        ids.own_cap(),
+        ids.vault_cap(),
+        vector[core_version()],
+        vector[ids.core_pause_cap()],
+        vector[margin_version(), margin_version()],
+        vector[ids.margin_pause_cap()],
+    );
+    abort 999
+}
+
 #[test, expected_failure(abort_code = admin_lock::EPauseCapsMismatch)]
 fun install_with_other_pause_caps_aborts() {
     let (mut scenario, _clock, ids, staged) = test_env::stage();
