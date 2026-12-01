@@ -287,7 +287,6 @@ public fun allowed_pause_caps(self: &Registry): VecSet<ID> {
     }
 }
 
-/// Returns whether the given coin is whitelisted
 /// Read the registry's `allowed_versions` set. Bypasses the version gate so
 /// it remains callable while the registry is paused — pool's `allowed_versions`
 /// (what actually gates pool trading) is refreshed from this via
@@ -298,6 +297,7 @@ public fun allowed_versions(self: &Registry): VecSet<u64> {
     inner.allowed_versions
 }
 
+/// Returns whether the given coin is whitelisted
 public fun is_stablecoin(self: &Registry, stable_type: TypeName): bool {
     let _: &RegistryInner = self.load_inner();
     if (
