@@ -116,8 +116,9 @@ public struct AdminLock has key {
 // upgrade of this package can add structs but not enum variants.
 
 /// Whether a version can be turned back on in 6h. Only the newest version the
-/// lock turned on qualifies, only while its package's `UpgradeCap` is still at
-/// `cap_version`, and only while no pause cap holder has closed it.
+/// lock turned on qualifies, only while its package's `UpgradeCap` is still in
+/// the upgrade lock at `cap_version`, and only while no pause cap holder has
+/// closed it.
 public struct FastPath has copy, drop, store {
     newest: u64,
     cap_version: u64,
@@ -745,9 +746,13 @@ public(package) fun record_enable(
 ) {
     let newest = self.fast_paths[package as u64].newest;
     if (version > newest) {
-        let cap_version = upgrade_locks.cap_version(self.upgrade_cap_id(package));
+        // Once the package's `UpgradeCap` is burned or released, nothing shows
+        // whether its code moved, so the new version's 6h path starts closed.
+        let upgrade_cap_id = self.upgrade_cap_id(package);
+        let locked = upgrade_locks.is_locked(upgrade_cap_id);
+        let cap_version = if (locked) upgrade_locks.cap_version(upgrade_cap_id) else 0;
         *&mut self.fast_paths[package as u64] =
-            FastPath { newest: version, cap_version, closed: false };
+            FastPath { newest: version, cap_version, closed: !locked };
     };
     self.bump(version_key(package, version));
 }
@@ -897,9 +902,11 @@ fun fast_path_open(
     version: u64,
 ): bool {
     let fast_path = self.fast_paths[package as u64];
+    let upgrade_cap_id = self.upgrade_cap_id(package);
     version == fast_path.newest
         && !fast_path.closed
-        && upgrade_locks.cap_version(self.upgrade_cap_id(package)) == fast_path.cap_version
+        && upgrade_locks.is_locked(upgrade_cap_id)
+        && upgrade_locks.cap_version(upgrade_cap_id) == fast_path.cap_version
 }
 
 fun upgrade_cap_id(self: &AdminLock, package: u8): ID {

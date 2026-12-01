@@ -1130,6 +1130,69 @@ fun newer_version_moves_the_6h_path_up() {
 }
 
 #[test]
+fun burned_cap_keeps_48h_enables_and_closes_the_6h_path() {
+    // Core's newest version on is the one before this code's. A burn of core's
+    // cap and an enable of the newer version mature together, and the burn
+    // runs first.
+    let (scenario, mut clock, ids, caps) = setup_core_one_behind();
+    let (mut lock, mut upgrade_locks, mut registry, margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    upgrade_locks.propose_burn(caps.core_upgrade(), &clock);
+    let proposal_id = spot::propose_enable_version(
+        &mut lock,
+        caps.spot(),
+        &registry,
+        &upgrade_locks,
+        core_version(),
+        &clock,
+    );
+    clock.increment_for_testing(DELAY_MS);
+    upgrade_locks.burn(ids.core_cap(), &clock);
+    assert_eq!(upgrade_locks.is_locked(ids.core_cap()), false);
+    spot::execute_enable_version(&mut lock, &mut registry, &upgrade_locks, proposal_id, &clock);
+    assert_eq!(registry.allowed_versions().contains(&core_version()), true);
+    let (newest, cap_version, closed) = lock.fast_path(CORE);
+    assert_eq!(newest, core_version());
+    assert_eq!(cap_version, 0);
+    assert_eq!(closed, true);
+    test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
+}
+
+#[test]
+fun released_cap_closes_the_6h_path() {
+    // Core's cap moves to another upgrade lock, so a paused newest version
+    // needs the full 48h.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, mut upgrade_locks, mut registry, margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    upgrade_lock::init_for_testing(scenario.ctx());
+    scenario.next_tx(test_env::publisher());
+    let other_id = test_scenario::most_recent_id_shared<UpgradeLocks>().destroy_some();
+    upgrade_locks.propose_release(caps.core_upgrade(), other_id.to_address(), &clock);
+    clock.increment_for_testing(DELAY_MS);
+    upgrade_locks.release(ids.core_cap(), &clock);
+    registry.disable_version_pause_cap(core_version(), caps.core_pause());
+    let proposed_ms = clock.timestamp_ms();
+    let proposal_id = spot::propose_enable_version(
+        &mut lock,
+        caps.spot(),
+        &registry,
+        &upgrade_locks,
+        core_version(),
+        &clock,
+    );
+    assert_eq!(ready_ms<EnableVersion>(&lock, proposal_id), proposed_ms + DELAY_MS);
+    clock.increment_for_testing(DELAY_MS);
+    spot::execute_enable_version(&mut lock, &mut registry, &upgrade_locks, proposal_id, &clock);
+    assert_eq!(registry.allowed_versions().into_keys(), vector[core_version()]);
+    test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
+}
+
+#[test]
 fun core_drop_keeps_margin_enables() {
     // Both packages' versions are keyed apart, so a core pause cap holder
     // dropping core's version leaves margin's proposal for the same number.

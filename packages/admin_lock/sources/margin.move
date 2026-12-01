@@ -559,8 +559,7 @@ public fun propose_enable_deepbook_pool<BaseAsset, QuoteAsset>(
             admin_lock::object_key(pair_risk_kind!(), pool_id),
             admin_lock::object_key(pair_on_kind!(), pool_id),
         ],
-        EnableDeepbookPool<BaseAsset,
-        QuoteAsset> { pool_id },
+        EnableDeepbookPool<BaseAsset, QuoteAsset> { pool_id },
         clock,
     )
 }
