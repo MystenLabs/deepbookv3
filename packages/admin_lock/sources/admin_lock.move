@@ -58,6 +58,7 @@ const EWindowExpired: u64 = 19;
 const EInvalidPauseCap: u64 = 20;
 const ENotNewerVersion: u64 = 21;
 const ELockNewerThanCode: u64 = 22;
+const EPoolNotSeeded: u64 = 23;
 
 // === Constants ===
 /// The package version this code runs as. Bump it in every upgrade of this
@@ -302,6 +303,18 @@ public fun has_proposal<Action: copy + drop + store>(self: &AdminLock, proposal_
     self.id.exists_with_type<ProposalKey, Proposal<Action>>(ProposalKey(proposal_id))
 }
 
+/// Whether every setting a pending proposal recorded is still unchanged, so
+/// it can run once it's ready. Monitors read it to spot a voided proposal.
+public fun proposal_settings_unchanged<Action: copy + drop + store>(
+    self: &AdminLock,
+    proposal_id: u64,
+): bool {
+    let key = ProposalKey(proposal_id);
+    assert!(self.id.exists_with_type<ProposalKey, Proposal<Action>>(key), ENoProposal);
+    let proposal: &Proposal<Action> = self.id.borrow(key);
+    proposal.snapshots.all!(|snapshot| self.counter(snapshot.key) == snapshot.value)
+}
+
 /// A pending proposal's role, proposer, proposal time, earliest ready time
 /// and action.
 public fun proposal<Action: copy + drop + store>(
@@ -388,10 +401,11 @@ public fun deposit_maintainer_cap(
     self.add_maintainer_cap(maintainer_cap);
 }
 
-/// Checks the lock holds every `MaintainerCap` margin accepts and the
-/// `MarginPoolCap` of every margin pool margin has registered, then uses up
-/// the `InstallCap`. Nothing else in the lock works until this runs. The
-/// caller lists the margin pools, because the lock can't list its own fields.
+/// Checks the lock holds every `MaintainerCap` margin accepts, and the
+/// `MarginPoolCap` and a seed of every margin pool margin has registered, then
+/// uses up the `InstallCap`. Nothing else in the lock works until this runs.
+/// The caller lists the margin pools, because the lock can't list its own
+/// fields.
 public fun finish_install(
     self: &mut AdminLock,
     install_cap: InstallCap,
@@ -411,6 +425,7 @@ public fun finish_install(
     assert!(margin_pool_ids.length() == margin_registry.margin_pool_count(), EMissingMarginPoolCap);
     margin_pool_ids.keys().do_ref!(|margin_pool_id| {
         assert!(self.has_margin_pool_cap(*margin_pool_id), EMissingMarginPoolCap);
+        assert!(self.is_seeded(*margin_pool_id), EPoolNotSeeded);
     });
     let InstallCap { id } = install_cap;
     id.delete();

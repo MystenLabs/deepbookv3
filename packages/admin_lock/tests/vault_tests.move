@@ -187,3 +187,12 @@ fun vault_action_with_the_spot_cap_aborts() {
     vault::create_liquidation_vault(&lock, caps.spot(), scenario.ctx());
     abort 999
 }
+
+#[test, expected_failure(abort_code = admin_lock::EInvalidProposerCap)]
+fun proposal_with_the_spot_cap_aborts() {
+    let (mut scenario, clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, _registry, _margin_registry) = test_env::take(&scenario, &ids);
+    let vault = create_vault(&lock, &caps, &mut scenario);
+    vault::propose_withdraw<USDC>(&mut lock, caps.spot(), &vault, WITHDRAWAL, RECIPIENT, &clock);
+    abort 999
+}
