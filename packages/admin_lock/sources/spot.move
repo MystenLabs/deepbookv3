@@ -1,0 +1,473 @@
+// Copyright (c) Mysten Labs, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+/// DeepBook spot actions on the lock's `DeepbookAdminCap`, for the spot
+/// `ProposerCap`. Instant actions only remove permissions, tighten limits or
+/// set up things that stay off. Everything that turns something on, adds a
+/// permission or loosens a limit is a 48h proposal that anyone can run once
+/// it matures.
+module admin_lock::spot;
+
+use admin_lock::admin_lock::{Self, AdminLock, ProposerCap};
+use deepbook::{constants, pool::{Self, Pool}, registry::Registry};
+use sui::clock::Clock;
+use upgrade_lock::upgrade_lock::UpgradeLocks;
+
+// === Errors ===
+const EVersionAlreadyOn: u64 = 1;
+const EVersionCodeMissing: u64 = 2;
+const ENotSmaller: u64 = 3;
+const ELotSizeTooSmall: u64 = 4;
+const ENotLarger: u64 = 5;
+const EWrongPool: u64 = 6;
+
+// === Constants ===
+// Counter kinds for spot settings. Kinds are unique across the package.
+macro fun app_kind(): u8 { 10 }
+
+macro fun tick_size_kind(): u8 { 11 }
+
+macro fun lot_size_kind(): u8 { 12 }
+
+/// The smallest lot size a new pool can have.
+macro fun min_lot_size(): u64 { 1000 }
+
+// === Structs ===
+public struct EnableVersion has copy, drop, store {
+    version: u64,
+}
+
+public struct AuthorizeApp<phantom App> has copy, drop, store {}
+
+public struct CreateWhitelistedPool<phantom BaseAsset, phantom QuoteAsset> has copy, drop, store {
+    tick_size: u64,
+    lot_size: u64,
+    min_size: u64,
+    stable_pool: bool,
+}
+
+public struct MintPauseCap has copy, drop, store {
+    recipient: address,
+}
+
+public struct RaiseTickSize<phantom BaseAsset, phantom QuoteAsset> has copy, drop, store {
+    pool_id: ID,
+    tick_size: u64,
+}
+
+public struct RaiseMinSize<phantom BaseAsset, phantom QuoteAsset> has copy, drop, store {
+    pool_id: ID,
+    lot_size: u64,
+    min_size: u64,
+}
+
+// === Instant Functions ===
+public fun revoke_pause_cap(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    registry: &mut Registry,
+    pause_cap_id: ID,
+    clock: &Clock,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    registry.revoke_pause_cap(lock.deepbook_admin_cap(), pause_cap_id);
+    lock.remove_core_pause_cap(pause_cap_id, clock);
+    lock.emit_instant(admin_lock::spot_role!(), b"revoke_pause_cap", option::some(pause_cap_id));
+}
+
+public fun deauthorize_app<App: drop>(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    registry: &mut Registry,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    registry.deauthorize_app<App>(lock.deepbook_admin_cap());
+    lock.bump(admin_lock::type_key<App>(app_kind!()));
+    lock.emit_instant(admin_lock::spot_role!(), b"deauthorize_app", option::none());
+}
+
+/// Lowers a pool's tick size. Raising it is `propose_raise_tick_size`.
+public fun lower_tick_size<BaseAsset, QuoteAsset>(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    pool: &mut Pool<BaseAsset, QuoteAsset>,
+    tick_size: u64,
+    clock: &Clock,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    let (current_tick_size, _, _) = pool.pool_book_params();
+    assert!(tick_size < current_tick_size, ENotSmaller);
+    pool.adjust_tick_size_admin(tick_size, lock.deepbook_admin_cap(), clock);
+    let pool_id = object::id(pool);
+    lock.bump(admin_lock::object_key(tick_size_kind!(), pool_id));
+    lock.emit_instant(admin_lock::spot_role!(), b"lower_tick_size", option::some(pool_id));
+}
+
+/// Lowers a pool's lot size, minimum size or both, never below the 1,000
+/// lot size a new pool starts at. Raising the minimum size is
+/// `propose_raise_min_size`.
+public fun lower_lot_size<BaseAsset, QuoteAsset>(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    pool: &mut Pool<BaseAsset, QuoteAsset>,
+    lot_size: u64,
+    min_size: u64,
+    clock: &Clock,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    let (_, current_lot_size, current_min_size) = pool.pool_book_params();
+    assert!(
+        lot_size <= current_lot_size && min_size <= current_min_size
+            && (lot_size < current_lot_size || min_size < current_min_size),
+        ENotSmaller,
+    );
+    assert!(lot_size >= min_lot_size!(), ELotSizeTooSmall);
+    pool.adjust_min_lot_size_admin(lot_size, min_size, lock.deepbook_admin_cap(), clock);
+    let pool_id = object::id(pool);
+    lock.bump(admin_lock::object_key(lot_size_kind!(), pool_id));
+    lock.emit_instant(admin_lock::spot_role!(), b"lower_lot_size", option::some(pool_id));
+}
+
+public fun unregister_pool<BaseAsset, QuoteAsset>(
+    lock: &AdminLock,
+    proposer_cap: &ProposerCap,
+    pool: &mut Pool<BaseAsset, QuoteAsset>,
+    registry: &mut Registry,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    pool.unregister_pool_admin(registry, lock.deepbook_admin_cap());
+    lock.emit_instant(admin_lock::spot_role!(), b"unregister_pool", option::some(object::id(pool)));
+}
+
+/// Creates a pool that isn't whitelisted. A whitelisted pool is
+/// `propose_create_whitelisted_pool`.
+public fun create_pool<BaseAsset, QuoteAsset>(
+    lock: &AdminLock,
+    proposer_cap: &ProposerCap,
+    registry: &mut Registry,
+    tick_size: u64,
+    lot_size: u64,
+    min_size: u64,
+    stable_pool: bool,
+    ctx: &mut TxContext,
+): ID {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    let pool_id = pool::create_pool_admin<BaseAsset, QuoteAsset>(
+        registry,
+        tick_size,
+        lot_size,
+        min_size,
+        false,
+        stable_pool,
+        lock.deepbook_admin_cap(),
+        ctx,
+    );
+    lock.emit_instant(admin_lock::spot_role!(), b"create_pool", option::some(pool_id));
+    pool_id
+}
+
+public fun add_stablecoin<StableCoin>(
+    lock: &AdminLock,
+    proposer_cap: &ProposerCap,
+    registry: &mut Registry,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    registry.add_stablecoin<StableCoin>(lock.deepbook_admin_cap());
+    lock.emit_instant(admin_lock::spot_role!(), b"add_stablecoin", option::none());
+}
+
+public fun remove_stablecoin<StableCoin>(
+    lock: &AdminLock,
+    proposer_cap: &ProposerCap,
+    registry: &mut Registry,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    registry.remove_stablecoin<StableCoin>(lock.deepbook_admin_cap());
+    lock.emit_instant(admin_lock::spot_role!(), b"remove_stablecoin", option::none());
+}
+
+public fun enable_ewma_state<BaseAsset, QuoteAsset>(
+    lock: &AdminLock,
+    proposer_cap: &ProposerCap,
+    pool: &mut Pool<BaseAsset, QuoteAsset>,
+    enable: bool,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    pool.enable_ewma_state(lock.deepbook_admin_cap(), enable, clock, ctx);
+    lock.emit_instant(
+        admin_lock::spot_role!(),
+        b"enable_ewma_state",
+        option::some(object::id(pool)),
+    );
+}
+
+public fun set_ewma_params<BaseAsset, QuoteAsset>(
+    lock: &AdminLock,
+    proposer_cap: &ProposerCap,
+    pool: &mut Pool<BaseAsset, QuoteAsset>,
+    alpha: u64,
+    z_score_threshold: u64,
+    additional_taker_fee: u64,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    pool.set_ewma_params(
+        lock.deepbook_admin_cap(),
+        alpha,
+        z_score_threshold,
+        additional_taker_fee,
+        clock,
+        ctx,
+    );
+    lock.emit_instant(admin_lock::spot_role!(), b"set_ewma_params", option::some(object::id(pool)));
+}
+
+public fun set_treasury_address(
+    lock: &AdminLock,
+    proposer_cap: &ProposerCap,
+    registry: &mut Registry,
+    treasury_address: address,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    registry.set_treasury_address(treasury_address, lock.deepbook_admin_cap());
+    lock.emit_instant(admin_lock::spot_role!(), b"set_treasury_address", option::none());
+}
+
+public fun init_balance_manager_map(
+    lock: &AdminLock,
+    proposer_cap: &ProposerCap,
+    registry: &mut Registry,
+    ctx: &mut TxContext,
+) {
+    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    registry.init_balance_manager_map(lock.deepbook_admin_cap(), ctx);
+    lock.emit_instant(admin_lock::spot_role!(), b"init_balance_manager_map", option::none());
+}
+
+// === 48h Functions ===
+/// Proposes turning a core version on. Aborts if it's already on, so no
+/// enable can sit waiting for a pause. Ready in 6h when it re-enables the
+/// newest version the lock turned on (see `admin_lock::enable_ready_ms`),
+/// otherwise in 48h.
+public fun propose_enable_version(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    registry: &Registry,
+    upgrade_locks: &UpgradeLocks,
+    version: u64,
+    clock: &Clock,
+): u64 {
+    assert!(!registry.allowed_versions().contains(&version), EVersionAlreadyOn);
+    lock.assert_upgrade_locks(upgrade_locks);
+    let ready_ms = lock.enable_ready_ms(
+        upgrade_locks,
+        admin_lock::core_package!(),
+        version,
+        clock.timestamp_ms(),
+    );
+    lock.propose_with_ready(
+        proposer_cap,
+        admin_lock::spot_role!(),
+        vector[admin_lock::version_key(admin_lock::core_package!(), version)],
+        EnableVersion { version },
+        ready_ms,
+        clock,
+    )
+}
+
+/// The ready time is checked again here, and falls back to 48h after the
+/// proposal if the 6h path no longer applies. Sweep every pool afterwards
+/// with `pool::update_pool_allowed_versions`.
+public fun execute_enable_version(
+    lock: &mut AdminLock,
+    registry: &mut Registry,
+    upgrade_locks: &UpgradeLocks,
+    proposal_id: u64,
+    clock: &Clock,
+) {
+    let (EnableVersion { version }, proposed_ms, _) = lock.take_unchecked_time<EnableVersion>(
+        proposal_id,
+    );
+    lock.assert_upgrade_locks(upgrade_locks);
+    // Unified linkage lets a transaction run any published core at or above the
+    // one this package links, so this passes only once `version` is published.
+    assert!(constants::current_version() >= version, EVersionCodeMissing);
+    let ready_ms = lock.enable_ready_ms(
+        upgrade_locks,
+        admin_lock::core_package!(),
+        version,
+        proposed_ms,
+    );
+    admin_lock::assert_runnable(proposed_ms, ready_ms, clock);
+    registry.enable_version(version, lock.deepbook_admin_cap());
+    lock.record_enable(upgrade_locks, admin_lock::core_package!(), version);
+}
+
+public fun propose_authorize_app<App: drop>(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    clock: &Clock,
+): u64 {
+    lock.propose(
+        proposer_cap,
+        admin_lock::spot_role!(),
+        vector[admin_lock::type_key<App>(app_kind!())],
+        AuthorizeApp<App> {},
+        clock,
+    )
+}
+
+public fun execute_authorize_app<App: drop>(
+    lock: &mut AdminLock,
+    registry: &mut Registry,
+    proposal_id: u64,
+    clock: &Clock,
+) {
+    let AuthorizeApp {} = lock.take<AuthorizeApp<App>>(proposal_id, clock);
+    registry.authorize_app<App>(lock.deepbook_admin_cap());
+    lock.bump(admin_lock::type_key<App>(app_kind!()));
+}
+
+public fun propose_create_whitelisted_pool<BaseAsset, QuoteAsset>(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    tick_size: u64,
+    lot_size: u64,
+    min_size: u64,
+    stable_pool: bool,
+    clock: &Clock,
+): u64 {
+    lock.propose(
+        proposer_cap,
+        admin_lock::spot_role!(),
+        vector[],
+        CreateWhitelistedPool<BaseAsset, QuoteAsset> { tick_size, lot_size, min_size, stable_pool },
+        clock,
+    )
+}
+
+public fun execute_create_whitelisted_pool<BaseAsset, QuoteAsset>(
+    lock: &mut AdminLock,
+    registry: &mut Registry,
+    proposal_id: u64,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): ID {
+    let CreateWhitelistedPool { tick_size, lot_size, min_size, stable_pool } = lock.take<
+        CreateWhitelistedPool<BaseAsset, QuoteAsset>,
+    >(proposal_id, clock);
+    pool::create_pool_admin<BaseAsset, QuoteAsset>(
+        registry,
+        tick_size,
+        lot_size,
+        min_size,
+        true,
+        stable_pool,
+        lock.deepbook_admin_cap(),
+        ctx,
+    )
+}
+
+/// Proposes a new core pause cap for `recipient`, fixed in the proposal.
+public fun propose_mint_pause_cap(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    recipient: address,
+    clock: &Clock,
+): u64 {
+    lock.propose(
+        proposer_cap,
+        admin_lock::spot_role!(),
+        vector[],
+        MintPauseCap { recipient },
+        clock,
+    )
+}
+
+public fun execute_mint_pause_cap(
+    lock: &mut AdminLock,
+    registry: &mut Registry,
+    proposal_id: u64,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    let MintPauseCap { recipient } = lock.take<MintPauseCap>(proposal_id, clock);
+    let pause_cap = registry.mint_pause_cap(lock.deepbook_admin_cap(), ctx);
+    lock.add_core_pause_cap(object::id(&pause_cap));
+    transfer::public_transfer(pause_cap, recipient);
+}
+
+/// Proposes a larger tick size. A smaller one is `lower_tick_size`.
+public fun propose_raise_tick_size<BaseAsset, QuoteAsset>(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    pool: &Pool<BaseAsset, QuoteAsset>,
+    tick_size: u64,
+    clock: &Clock,
+): u64 {
+    let (current_tick_size, _, _) = pool.pool_book_params();
+    assert!(tick_size > current_tick_size, ENotLarger);
+    let pool_id = object::id(pool);
+    lock.propose(
+        proposer_cap,
+        admin_lock::spot_role!(),
+        vector[admin_lock::object_key(tick_size_kind!(), pool_id)],
+        RaiseTickSize<BaseAsset, QuoteAsset> { pool_id, tick_size },
+        clock,
+    )
+}
+
+public fun execute_raise_tick_size<BaseAsset, QuoteAsset>(
+    lock: &mut AdminLock,
+    pool: &mut Pool<BaseAsset, QuoteAsset>,
+    proposal_id: u64,
+    clock: &Clock,
+) {
+    let RaiseTickSize { pool_id, tick_size } = lock.take<RaiseTickSize<BaseAsset, QuoteAsset>>(
+        proposal_id,
+        clock,
+    );
+    assert!(object::id(pool) == pool_id, EWrongPool);
+    pool.adjust_tick_size_admin(tick_size, lock.deepbook_admin_cap(), clock);
+    lock.bump(admin_lock::object_key(tick_size_kind!(), pool_id));
+}
+
+/// Proposes a larger minimum size. DeepBook only lets the lot size go down,
+/// so `lot_size` can't be larger than the current one.
+public fun propose_raise_min_size<BaseAsset, QuoteAsset>(
+    lock: &mut AdminLock,
+    proposer_cap: &ProposerCap,
+    pool: &Pool<BaseAsset, QuoteAsset>,
+    lot_size: u64,
+    min_size: u64,
+    clock: &Clock,
+): u64 {
+    let (_, current_lot_size, current_min_size) = pool.pool_book_params();
+    assert!(min_size > current_min_size && lot_size <= current_lot_size, ENotLarger);
+    assert!(lot_size >= min_lot_size!(), ELotSizeTooSmall);
+    let pool_id = object::id(pool);
+    lock.propose(
+        proposer_cap,
+        admin_lock::spot_role!(),
+        vector[admin_lock::object_key(lot_size_kind!(), pool_id)],
+        RaiseMinSize<BaseAsset, QuoteAsset> { pool_id, lot_size, min_size },
+        clock,
+    )
+}
+
+public fun execute_raise_min_size<BaseAsset, QuoteAsset>(
+    lock: &mut AdminLock,
+    pool: &mut Pool<BaseAsset, QuoteAsset>,
+    proposal_id: u64,
+    clock: &Clock,
+) {
+    let RaiseMinSize { pool_id, lot_size, min_size } = lock.take<
+        RaiseMinSize<BaseAsset, QuoteAsset>,
+    >(proposal_id, clock);
+    assert!(object::id(pool) == pool_id, EWrongPool);
+    pool.adjust_min_lot_size_admin(lot_size, min_size, lock.deepbook_admin_cap(), clock);
+    lock.bump(admin_lock::object_key(lot_size_kind!(), pool_id));
+}
