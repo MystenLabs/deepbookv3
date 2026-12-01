@@ -20,7 +20,8 @@ public struct State has drop, store {
     borrow_shares: u64,
     // Last timestamp whose elapsed time was applied to interest, or confirmed
     // idle (zero borrow). Short calls that truncate to zero interest against
-    // outstanding borrow do not advance this. A new borrow always does.
+    // outstanding borrow do not advance this. A new borrow and an interest
+    // curve change always do (`restart_interest_clock`).
     last_update_timestamp: u64,
     extra_fields: VecMap<String, u64>,
 }
@@ -133,8 +134,8 @@ public(package) fun decrease_borrow_shares(
 /// the elapsed interval. The year-fraction conversion floors short windows
 /// to zero; advancing the timestamp anyway would let frequent updates
 /// discard time. Idle pools (zero borrow) still advance so a later borrow
-/// is not charged for the idle window, and `increase_borrow` restarts a held
-/// timestamp for the same reason.
+/// is not charged for the idle window. `increase_borrow` and an interest
+/// curve change restart a held timestamp for the same reason.
 public(package) fun update(self: &mut State, config: &ProtocolConfig, clock: &Clock): u64 {
     let now = clock.timestamp_ms();
     let elapsed = now - self.last_update_timestamp;

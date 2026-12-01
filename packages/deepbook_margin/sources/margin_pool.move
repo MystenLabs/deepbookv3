@@ -150,8 +150,8 @@ public fun create_margin_pool<Asset>(
 /// timelock can keep it.
 public fun create_margin_pool_with_cap<Asset>(
     registry: &mut MarginRegistry,
-    config: ProtocolConfig,
     maintainer_cap: &MaintainerCap,
+    config: ProtocolConfig,
     clock: &Clock,
     ctx: &mut TxContext,
 ): MarginPoolCap {
@@ -212,10 +212,11 @@ public fun disable_deepbook_pool_for_loan<Asset>(
     });
 }
 
-/// Stops new borrows for a deepbook pool while margin is paused. Skips the
-/// margin version gate, like `enable_version`. It can only close lending, and
-/// does nothing if the pool already can't borrow, so an incident can stop
-/// lending before a re-enable runs.
+/// Stops new borrows for a deepbook pool. It works at any time, including
+/// while margin is paused: it skips the margin version gate, like
+/// `enable_version`. It can only close lending, and does nothing if the pool
+/// already can't borrow, so an incident can stop lending before a re-enable
+/// runs.
 public fun disable_deepbook_pool_for_loan_ungated<Asset>(
     self: &mut MarginPool<Asset>,
     margin_pool_cap: &MarginPoolCap,

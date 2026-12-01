@@ -331,11 +331,12 @@ public fun disable_deepbook_pool<BaseAsset, QuoteAsset>(
     });
 }
 
-/// Puts a deepbook pool in reduce-only mode while margin or spot is paused.
-/// Skips the margin version gate, like `enable_version`, and identifies the
-/// pool by object id because `pool.id()` aborts once a spot pause is swept to
-/// the pool. It can only close a pool, and does nothing if it's already closed,
-/// so an incident can close a pair before a re-enable runs.
+/// Puts a deepbook pool in reduce-only mode. It works at any time, including
+/// while margin or spot is paused: it skips the margin version gate, like
+/// `enable_version`, and identifies the pool by object id because `pool.id()`
+/// aborts once a spot pause is swept to the pool. It can only close a pool, and
+/// does nothing if it's already closed, so an incident can close a pair before
+/// a re-enable runs.
 public fun disable_deepbook_pool_ungated<BaseAsset, QuoteAsset>(
     self: &mut MarginRegistry,
     _admin_cap: &MarginAdminCap,
@@ -907,6 +908,13 @@ public fun pair_state(self: &MarginRegistry, deepbook_pool_id: ID): (bool, bool)
 /// The margin pool a `MarginPoolCap` controls.
 public fun margin_pool_id(margin_pool_cap: &MarginPoolCap): ID {
     margin_pool_cap.margin_pool_id
+}
+
+/// Whether an oracle config of type `Config` is stored. The admin timelock
+/// checks it when proposing, because `add_config` aborts on an existing config
+/// and `remove_config` on a missing one.
+public fun has_config<Config: store + drop>(self: &MarginRegistry): bool {
+    self.id.exists_with_type<ConfigKey<Config>, Config>(ConfigKey<Config> {})
 }
 
 // === Public-Package Functions ===
