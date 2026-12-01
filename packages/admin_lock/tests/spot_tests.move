@@ -8,12 +8,14 @@ module admin_lock::spot_tests;
 
 use admin_lock::{admin_lock::{Self, InstantActionEvent}, spot, test_env};
 use deepbook::{pool::{Self, Pool}, registry::{Self, DeepbookCorePauseCap}};
-use deepbook_margin::test_constants::{BTC, USDC};
+use deepbook_margin::test_constants::{BTC, SUI, USDC};
 use std::{type_name, unit_test::assert_eq};
 use sui::{coin::Coin, event, test_scenario::{Self, return_shared}};
 use token::deep::DEEP;
 
 public struct TestApp has drop {}
+
+public struct OtherApp has drop {}
 
 const DELAY_MS: u64 = 172_800_000;
 // DeepBook's default pool sizes are tick 1,000, lot 1,000 and min 10,000.
@@ -318,6 +320,46 @@ fun deauthorize_voids_a_pending_authorize() {
     spot::deauthorize_app<TestApp>(&mut lock, caps.spot(), &mut registry);
     clock.increment_for_testing(DELAY_MS);
     spot::execute_authorize_app<TestApp>(&mut lock, &mut registry, second, &clock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::ENoProposal)]
+fun authorize_app_of_another_type_aborts() {
+    let (scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, _margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let proposal_id = spot::propose_authorize_app<TestApp>(&mut lock, caps.spot(), &clock);
+    clock.increment_for_testing(DELAY_MS);
+    spot::execute_authorize_app<OtherApp>(&mut lock, &mut registry, proposal_id, &clock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::ENoProposal)]
+fun whitelisted_pool_of_another_pair_aborts() {
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, _margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let proposal_id = spot::propose_create_whitelisted_pool<BTC, USDC>(
+        &mut lock,
+        caps.spot(),
+        DEFAULT_TICK_SIZE,
+        DEFAULT_LOT_SIZE,
+        DEFAULT_MIN_SIZE,
+        false,
+        &clock,
+    );
+    clock.increment_for_testing(DELAY_MS);
+    spot::execute_create_whitelisted_pool<SUI, USDC>(
+        &mut lock,
+        &mut registry,
+        proposal_id,
+        &clock,
+        scenario.ctx(),
+    );
     abort 999
 }
 

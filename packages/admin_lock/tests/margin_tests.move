@@ -330,6 +330,26 @@ fun disable_pair_closes_it_even_during_a_margin_pause() {
     test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
 }
 
+#[test, expected_failure(abort_code = admin_lock::EInvalidProposerCap)]
+fun instant_action_with_another_roles_cap_aborts() {
+    let (mut scenario, clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, mut margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let pool = test_env::create_pool<BTC, USDC>(&lock, &caps, &mut registry, &mut scenario);
+    margin::disable_deepbook_pool(&mut lock, caps.spot(), &mut margin_registry, &pool, &clock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::EInvalidProposerCap)]
+fun proposal_with_another_roles_cap_aborts() {
+    let (scenario, clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, _registry, _margin_registry) = test_env::take(&scenario, &ids);
+    margin::propose_mint_pause_cap(&mut lock, caps.vault(), RECIPIENT, &clock);
+    abort 999
+}
+
 // === Lending ===
 
 #[test]

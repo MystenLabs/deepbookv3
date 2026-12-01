@@ -37,6 +37,7 @@ use margin_liquidation::liquidation_vault;
 use std::{type_name, unit_test::{assert_eq, destroy}};
 use sui::{
     clock::Clock,
+    coin,
     event,
     package::{Self, UpgradeCap},
     test_scenario::{Self, Scenario, return_shared},
@@ -66,6 +67,8 @@ const UPGRADED_CAP_VERSION: u64 = 2;
 const RAISED_TICK_SIZE: u64 = 10_000;
 const LOWER_TICK_SIZE: u64 = 100;
 const ADDITIVE_PACKAGE: address = @0xADD;
+// The first supply is 1:1, so this is exactly the smallest seed.
+const SEED: u64 = 1_000_000;
 
 fun core_version(): u64 { constants::current_version() }
 
@@ -594,31 +597,60 @@ fun finish_before_install_aborts() {
 }
 
 #[test]
-fun install_holds_a_deposited_margin_pool_cap() {
+fun install_holds_and_seeds_a_live_margin_pool() {
+    // A margin pool that exists before the install, as on Mainnet.
     let (mut scenario, clock, ids, staged) = test_env::stage();
-    let mut margin_registry = scenario.take_shared_by_id<MarginRegistry>(ids.margin_registry());
-    let margin_pool_cap = margin_pool::create_margin_pool_with_cap<USDC>(
-        &mut margin_registry,
-        staged.staged_maintainer_cap(),
-        test_helpers::default_protocol_config(),
+    let margin_pool_cap = create_margin_pool_before_install<USDC>(
+        &mut scenario,
+        &ids,
+        &staged,
         &clock,
-        scenario.ctx(),
     );
     let margin_pool_id = margin_pool_cap.margin_pool_id();
-    return_shared(margin_registry);
-    scenario.next_tx(test_env::publisher());
     let (caps, install_cap, maintainer_cap) = install_default(&mut scenario, &ids, staged);
     scenario.next_tx(test_env::publisher());
 
     let (mut lock, upgrade_locks, registry, margin_registry) = test_env::take(&scenario, &ids);
-    let margin_pool = scenario.take_shared_by_id<MarginPool<USDC>>(margin_pool_id);
+    let mut margin_pool = scenario.take_shared_by_id<MarginPool<USDC>>(margin_pool_id);
     lock.deposit_margin_pool_cap(&install_cap, margin_pool_cap, &margin_pool);
+    margin::seed_margin_pool_at_install(
+        &mut lock,
+        &install_cap,
+        &mut margin_pool,
+        &margin_registry,
+        coin::mint_for_testing<USDC>(SEED, scenario.ctx()),
+        &clock,
+        scenario.ctx(),
+    );
     lock.deposit_maintainer_cap(&install_cap, maintainer_cap);
     lock.finish_install(install_cap, &margin_registry, vector[margin_pool_id]);
     assert_eq!(lock.installed(), true);
     assert_eq!(lock.has_margin_pool_cap(margin_pool_id), true);
+    assert_eq!(lock.is_seeded(margin_pool_id), true);
+    assert_eq!(margin_pool.total_supply(), SEED);
     return_shared(margin_pool);
     test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
+}
+
+#[test, expected_failure(abort_code = admin_lock::EPoolNotSeeded)]
+fun finish_with_an_unseeded_margin_pool_aborts() {
+    let (mut scenario, clock, ids, staged) = test_env::stage();
+    let margin_pool_cap = create_margin_pool_before_install<USDC>(
+        &mut scenario,
+        &ids,
+        &staged,
+        &clock,
+    );
+    let margin_pool_id = margin_pool_cap.margin_pool_id();
+    let (_caps, install_cap, maintainer_cap) = install_default(&mut scenario, &ids, staged);
+    scenario.next_tx(test_env::publisher());
+
+    let (mut lock, _upgrade_locks, _registry, margin_registry) = test_env::take(&scenario, &ids);
+    let margin_pool = scenario.take_shared_by_id<MarginPool<USDC>>(margin_pool_id);
+    lock.deposit_margin_pool_cap(&install_cap, margin_pool_cap, &margin_pool);
+    lock.deposit_maintainer_cap(&install_cap, maintainer_cap);
+    lock.finish_install(install_cap, &margin_registry, vector[margin_pool_id]);
+    abort 999
 }
 
 #[test, expected_failure(abort_code = admin_lock::EWrongMarginPoolCap)]
@@ -811,6 +843,19 @@ fun counter_starts_at_zero_and_counts_each_change() {
 }
 
 #[test]
+fun proposal_settings_unchanged_reports_a_voided_proposal() {
+    let (mut scenario, clock, ids, caps) = test_env::setup();
+    let (mut lock, upgrade_locks, mut registry, margin_registry) = test_env::take(&scenario, &ids);
+    let mut pool = test_env::create_pool<BTC, USDC>(&lock, &caps, &mut registry, &mut scenario);
+    let proposal_id = propose_raise(&mut lock, &caps, &pool, &clock);
+    assert_eq!(lock.proposal_settings_unchanged<RaiseTickSize<BTC, USDC>>(proposal_id), true);
+    spot::lower_tick_size(&mut lock, caps.spot(), &mut pool, LOWER_TICK_SIZE, &clock);
+    assert_eq!(lock.proposal_settings_unchanged<RaiseTickSize<BTC, USDC>>(proposal_id), false);
+    return_shared(pool);
+    test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
+}
+
+#[test]
 fun cancel_removes_the_proposal() {
     let (mut scenario, clock, ids, caps) = test_env::setup();
     let (mut lock, upgrade_locks, mut registry, margin_registry) = test_env::take(&scenario, &ids);
@@ -849,6 +894,14 @@ fun action_with_another_roles_cap_aborts() {
     let (scenario, _clock, ids, caps) = test_env::setup();
     let (lock, _upgrade_locks, mut registry, _margin_registry) = test_env::take(&scenario, &ids);
     spot::add_stablecoin<USDC>(&lock, caps.margin(), &mut registry);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::EInvalidProposerCap)]
+fun proposal_with_another_roles_cap_aborts() {
+    let (scenario, clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, _registry, _margin_registry) = test_env::take(&scenario, &ids);
+    spot::propose_authorize_app<USDC>(&mut lock, caps.margin(), &clock);
     abort 999
 }
 
@@ -1013,6 +1066,28 @@ fun revoke_holds_the_6h_path_for_48h() {
     );
     assert_eq!(ready_ms<EnableVersion>(&lock, proposal_id), revoke_ms + DELAY_MS);
     test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
+}
+
+#[test, expected_failure(abort_code = admin_lock::ENotReady)]
+fun revoke_after_a_6h_proposal_holds_it_for_48h() {
+    // The re-enable is proposed at P on the 6h path, and a pause cap is
+    // revoked at P + 1h. At P + 6h the revoke's 48h hold still applies.
+    let (scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, upgrade_locks, mut registry, _margin_registry) = test_env::take(&scenario, &ids);
+    registry.disable_version_pause_cap(core_version(), caps.core_pause());
+    let proposal_id = spot::propose_enable_version(
+        &mut lock,
+        caps.spot(),
+        &registry,
+        &upgrade_locks,
+        core_version(),
+        &clock,
+    );
+    clock.increment_for_testing(HOUR_MS);
+    spot::revoke_pause_cap(&mut lock, caps.spot(), &mut registry, ids.core_pause_cap(), &clock);
+    clock.increment_for_testing(FAST_DELAY_MS - HOUR_MS);
+    spot::execute_enable_version(&mut lock, &mut registry, &upgrade_locks, proposal_id, &clock);
+    abort 999
 }
 
 #[test]
@@ -1304,6 +1379,19 @@ fun drop_with_a_revoked_pause_cap_aborts() {
     );
     spot::revoke_pause_cap(&mut lock, caps.spot(), &mut registry, ids.core_pause_cap(), &clock);
     lock.drop_pending_core_enables(caps.core_pause(), core_version());
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::EInvalidPauseCap)]
+fun drop_with_another_registrys_pause_cap_aborts() {
+    let (mut scenario, _clock, ids, _caps) = test_env::setup();
+    let other_registry_id = registry::test_registry(scenario.ctx());
+    scenario.next_tx(test_env::publisher());
+    let mut other_registry = scenario.take_shared_by_id<Registry>(other_registry_id);
+    let other_admin_cap = registry::get_admin_cap_for_testing(scenario.ctx());
+    let foreign_pause_cap = other_registry.mint_pause_cap(&other_admin_cap, scenario.ctx());
+    let mut lock = scenario.take_shared_by_id<AdminLock>(ids.lock());
+    lock.drop_pending_core_enables(&foreign_pause_cap, core_version());
     abort 999
 }
 

@@ -9,7 +9,7 @@
 /// matures.
 module admin_lock::margin;
 
-use admin_lock::admin_lock::{Self, AdminLock, ProposerCap};
+use admin_lock::admin_lock::{Self, AdminLock, InstallCap, ProposerCap};
 use deepbook::pool::Pool;
 use deepbook_margin::{
     margin_constants,
@@ -310,20 +310,21 @@ public fun seed_margin_pool<Asset>(
     ctx: &mut TxContext,
 ) {
     lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
-    let margin_pool_id = margin_pool.id();
-    assert!(!lock.is_seeded(margin_pool_id), EAlreadySeeded);
-    let supplier_cap = margin_pool::mint_supplier_cap(registry, clock, ctx);
-    margin_pool.supply(registry, &supplier_cap, coin, option::none(), clock);
-    assert!(
-        margin_pool.user_supply_shares(object::id(&supplier_cap)) >= min_seed_shares!(),
-        ESeedTooSmall,
-    );
-    lock.add_seed(margin_pool_id, supplier_cap);
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"seed_margin_pool",
-        option::some(margin_pool_id),
-    );
+    seed(lock, margin_pool, registry, coin, clock, ctx);
+}
+
+/// Seeds a live margin pool in the install transaction, before
+/// `finish_install`, which requires every margin pool to be seeded.
+public fun seed_margin_pool_at_install<Asset>(
+    lock: &mut AdminLock,
+    _install_cap: &InstallCap,
+    margin_pool: &mut MarginPool<Asset>,
+    registry: &MarginRegistry,
+    coin: Coin<Asset>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    seed(lock, margin_pool, registry, coin, clock, ctx);
 }
 
 /// Protocol money into a seeded pool. It only raises suppliers' value.
@@ -1071,6 +1072,30 @@ public fun execute_mint_pause_cap(
 }
 
 // === Private Functions ===
+fun seed<Asset>(
+    lock: &mut AdminLock,
+    margin_pool: &mut MarginPool<Asset>,
+    registry: &MarginRegistry,
+    coin: Coin<Asset>,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    let margin_pool_id = margin_pool.id();
+    assert!(!lock.is_seeded(margin_pool_id), EAlreadySeeded);
+    let supplier_cap = margin_pool::mint_supplier_cap(registry, clock, ctx);
+    margin_pool.supply(registry, &supplier_cap, coin, option::none(), clock);
+    assert!(
+        margin_pool.user_supply_shares(object::id(&supplier_cap)) >= min_seed_shares!(),
+        ESeedTooSmall,
+    );
+    lock.add_seed(margin_pool_id, supplier_cap);
+    lock.emit_instant(
+        admin_lock::margin_role!(),
+        b"seed_margin_pool",
+        option::some(margin_pool_id),
+    );
+}
+
 /// A risk update depends on the pair's risk numbers, its on/off state, and its
 /// min open override, which margin ignores once new numbers leave it out of
 /// range.

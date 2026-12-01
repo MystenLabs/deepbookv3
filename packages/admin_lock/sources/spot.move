@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// DeepBook spot actions on the lock's `DeepbookAdminCap`, for the spot
-/// `ProposerCap`. Instant actions only remove permissions, tighten limits or
-/// set up things that stay off. Everything that turns something on, adds a
-/// permission or loosens a limit is a 48h proposal that anyone can run once
-/// it matures.
+/// `ProposerCap`. Instant actions revoke pause caps, deauthorize apps, lower
+/// tick and lot sizes, unregister pools, create pools that aren't whitelisted,
+/// and set the stablecoin list, EWMA, the treasury address and the balance
+/// manager map. Turning a version or an app on, creating a whitelisted pool,
+/// minting a pause cap and raising a size are 48h proposals that anyone can
+/// run once they mature.
 module admin_lock::spot;
 
 use admin_lock::admin_lock::{Self, AdminLock, ProposerCap};
