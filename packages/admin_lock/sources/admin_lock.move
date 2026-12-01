@@ -320,11 +320,6 @@ public fun proposal<Action: copy + drop + store>(
     )
 }
 
-/// A setting's counter. Zero until the lock first changes it.
-public fun counter(self: &AdminLock, key: CounterKey): u64 {
-    if (self.counters.contains(key)) *self.counters.borrow(key) else 0
-}
-
 // === Public Functions ===
 /// Takes in the admin caps and checks the live registries against the
 /// install plan. Returns the spot, margin and vault `ProposerCap`s. The same
@@ -561,6 +556,11 @@ public(package) fun type_key<T>(kind: u8): CounterKey {
 /// own counter per version, so a core drop never voids a margin enable.
 public(package) fun version_key(package: u8, version: u64): CounterKey {
     counter_key(version_kind(package), no_id(), no_id(), version, option::none())
+}
+
+/// A setting's counter. Zero until the lock first changes it.
+public(package) fun counter(self: &AdminLock, key: CounterKey): u64 {
+    if (self.counters.contains(key)) *self.counters.borrow(key) else 0
 }
 
 /// The ready time for turning `version` of `package` back on. 6h after
@@ -818,8 +818,9 @@ fun install_inner(
     self.margin_upgrade_cap_id = margin_upgrade_cap_id;
     self.core_pause_caps = vec_set::from_keys(expected_core_pause_caps);
     self.margin_pause_caps = vec_set::from_keys(expected_margin_pause_caps);
-    // The newest version is the highest one on, never `current_version()`,
-    // which a transaction can steer to an older package.
+    // The newest version is the highest one on, never `current_version()`.
+    // Unified linkage lets a transaction run any published core or margin at or
+    // above the linked one, including a version that was never turned on.
     let core_newest = max_of(core_versions.keys());
     let margin_newest = max_of(margin_versions.keys());
     self.fast_paths = vector[
