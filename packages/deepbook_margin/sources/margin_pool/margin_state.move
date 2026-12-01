@@ -100,9 +100,7 @@ public(package) fun increase_borrow(
     let protocol_fees = self.update(config, clock);
     // `update` holds the timestamp while interest on the current borrow truncates to zero.
     // Restart it before adding principal, so the new borrow isn't charged for the held window.
-    // The interest this drops is the old borrow's over that window, which `update` just
-    // computed as zero.
-    self.last_update_timestamp = clock.timestamp_ms();
+    self.restart_interest_clock(clock);
     let ratio = self.borrow_ratio();
     let shares = math::div_round_up(amount, ratio);
     self.borrow_shares = self.borrow_shares + shares;
@@ -156,6 +154,14 @@ public(package) fun update(self: &mut State, config: &ProtocolConfig, clock: &Cl
     self.last_update_timestamp = now;
 
     protocol_fees
+}
+
+/// Restart the interest clock at `now`. Call it right after `update`, before a
+/// change that would reprice the held window, such as new principal or a new
+/// interest curve. The interest this drops is the old state's over that window,
+/// which `update` just computed as zero.
+public(package) fun restart_interest_clock(self: &mut State, clock: &Clock) {
+    self.last_update_timestamp = clock.timestamp_ms();
 }
 
 /// Return the utilization rate of the margin pool, capped at 100%. Borrow can exceed

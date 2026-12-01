@@ -1,0 +1,500 @@
+// Copyright (c) Mysten Labs, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+/// The getters, pause-safe setters and cap-returning create function that the
+/// admin timelock relies on. Most scenarios pause margin or spot first, because
+/// the point of these functions is that they keep working during a pause.
+#[test_only]
+module deepbook_margin::timelock_support_tests;
+
+use deepbook::{constants, pool::{Self, Pool}, registry::{Self, Registry}};
+use deepbook_margin::{
+    margin_constants,
+    margin_pool::{Self, MarginPool},
+    margin_registry::{Self, MarginAdminCap, MarginPauseCap, MarginPoolCap, MarginRegistry},
+    test_constants::{Self, USDC, USDT},
+    test_helpers
+};
+use std::unit_test::{assert_eq, destroy};
+use sui::{clock::Clock, test_scenario::{Scenario, return_shared}};
+
+// Test pool risk ratios: liquidation 1.10, min_borrow 1.25.
+// The default min_open is their midpoint, (1.10 + 1.25) / 2 = 1.175.
+const DEFAULT_MIN_OPEN_RISK_RATIO: u64 = 1_175_000_000;
+const OVERRIDE_MIN_OPEN_RISK_RATIO: u64 = 1_200_000_000;
+const TIGHTER_PRICE_TOLERANCE: u64 = 20_000_000; // 2%
+const SHORTER_MAX_PRICE_AGE_MS: u64 = 60_000; // 1 minute
+const SHORTER_MAX_ORDER_TTL_MS: u64 = 24 * 60 * 60 * 1000; // 1 day
+
+fun pause_margin(
+    registry: &mut MarginRegistry,
+    admin_cap: &MarginAdminCap,
+    clock: &Clock,
+    scenario: &mut Scenario,
+): MarginPauseCap {
+    let pause_cap = registry.mint_pause_cap(admin_cap, clock, scenario.ctx());
+    registry.disable_version_pause_cap(margin_constants::margin_version(), &pause_cap);
+    pause_cap
+}
+
+/// Turns off the current core version and sweeps it to `pool`, the state a
+/// spot pause leaves margin in.
+fun pause_spot_and_sweep(
+    core_registry: &mut Registry,
+    pool: &mut Pool<USDT, USDC>,
+    scenario: &mut Scenario,
+) {
+    let core_admin_cap = registry::get_admin_cap_for_testing(scenario.ctx());
+    let core_pause_cap = core_registry.mint_pause_cap(&core_admin_cap, scenario.ctx());
+    core_registry.disable_version_pause_cap(constants::current_version(), &core_pause_cap);
+    pool.update_pool_allowed_versions(core_registry);
+    destroy(core_admin_cap);
+    destroy(core_pause_cap);
+}
+
+// === Ungated views ===
+
+#[test]
+fun allowed_versions_reads_while_margin_paused() {
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    assert!(registry.allowed_versions().contains(&margin_constants::margin_version()));
+
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+    assert_eq!(registry.allowed_versions().length(), 0);
+
+    destroy(pause_cap);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test]
+fun core_allowed_versions_reads_while_spot_paused() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        _,
+        pool_id,
+        core_registry_id,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    scenario.next_tx(test_constants::admin());
+    let mut core_registry = scenario.take_shared_by_id<Registry>(core_registry_id);
+    let mut pool = scenario.take_shared_by_id<Pool<USDT, USDC>>(pool_id);
+    assert!(core_registry.allowed_versions().contains(&constants::current_version()));
+
+    pause_spot_and_sweep(&mut core_registry, &mut pool, &mut scenario);
+    assert!(!core_registry.allowed_versions().contains(&constants::current_version()));
+
+    return_shared(pool);
+    return_shared(core_registry);
+    let registry = scenario.take_shared<MarginRegistry>();
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test]
+fun price_getters_return_defaults_then_set_values_while_paused() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        _,
+        pool_id,
+        _,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    let pool = scenario.take_shared_by_id<Pool<USDT, USDC>>(pool_id);
+
+    // The setup's price update stored the defaults: 5% tolerance, 5 minutes max age.
+    assert_eq!(registry.price_tolerance(pool_id), margin_constants::default_price_tolerance());
+    assert_eq!(registry.max_price_age_ms(pool_id), margin_constants::default_max_price_age_ms());
+
+    registry.set_price_tolerance(&admin_cap, &pool, TIGHTER_PRICE_TOLERANCE, &clock);
+    registry.set_max_price_age(&admin_cap, &pool, SHORTER_MAX_PRICE_AGE_MS, &clock);
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+
+    assert_eq!(registry.price_tolerance(pool_id), TIGHTER_PRICE_TOLERANCE);
+    assert_eq!(registry.max_price_age_ms(pool_id), SHORTER_MAX_PRICE_AGE_MS);
+
+    destroy(pause_cap);
+    return_shared(pool);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test]
+fun price_getters_return_defaults_before_first_price() {
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    scenario.next_tx(test_constants::admin());
+    let registry = scenario.take_shared<MarginRegistry>();
+    let unpriced_pool_id = object::id_from_address(@0xABC);
+
+    assert_eq!(
+        registry.price_tolerance(unpriced_pool_id),
+        margin_constants::default_price_tolerance(),
+    );
+    assert_eq!(
+        registry.max_price_age_ms(unpriced_pool_id),
+        margin_constants::default_max_price_age_ms(),
+    );
+
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test]
+fun max_order_ttl_reads_default_then_set_value_while_paused() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        _,
+        pool_id,
+        _,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    let pool = scenario.take_shared_by_id<Pool<USDT, USDC>>(pool_id);
+    assert_eq!(registry.max_order_ttl_ms(pool_id), margin_constants::default_max_order_ttl_ms());
+
+    registry.set_max_order_ttl(&admin_cap, &pool, SHORTER_MAX_ORDER_TTL_MS, &clock);
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+    assert_eq!(registry.max_order_ttl_ms(pool_id), SHORTER_MAX_ORDER_TTL_MS);
+
+    destroy(pause_cap);
+    return_shared(pool);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test]
+fun min_open_risk_ratio_ungated_returns_effective_value_while_paused() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        _,
+        pool_id,
+        _,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    let pool = scenario.take_shared_by_id<Pool<USDT, USDC>>(pool_id);
+
+    // No override stored: the midpoint default, not zero or a raw value.
+    assert_eq!(registry.min_open_risk_ratio_ungated(pool_id), DEFAULT_MIN_OPEN_RISK_RATIO);
+    assert_eq!(registry.min_open_risk_ratio(pool_id), DEFAULT_MIN_OPEN_RISK_RATIO);
+
+    registry.set_min_open_risk_ratio(&admin_cap, &pool, OVERRIDE_MIN_OPEN_RISK_RATIO, &clock);
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+    assert_eq!(registry.min_open_risk_ratio_ungated(pool_id), OVERRIDE_MIN_OPEN_RISK_RATIO);
+
+    destroy(pause_cap);
+    return_shared(pool);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test, expected_failure(abort_code = margin_registry::EPoolNotRegistered)]
+fun min_open_risk_ratio_ungated_unregistered_pool_aborts() {
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    scenario.next_tx(test_constants::admin());
+    let registry = scenario.take_shared<MarginRegistry>();
+    registry.min_open_risk_ratio_ungated(object::id_from_address(@0xABC));
+
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+    abort 999
+}
+
+#[test]
+fun pair_state_reports_registration_and_enabled() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        _,
+        pool_id,
+        _,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+
+    let (registered, enabled) = registry.pair_state(pool_id);
+    assert!(registered && enabled);
+    let (registered, enabled) = registry.pair_state(object::id_from_address(@0xABC));
+    assert!(!registered && !enabled);
+
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+    let (registered, enabled) = registry.pair_state(pool_id);
+    assert!(registered && enabled);
+
+    destroy(pause_cap);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+// === Pause-safe reduce-only ===
+
+#[test]
+fun disable_deepbook_pool_ungated_closes_pair_while_margin_paused() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        _,
+        pool_id,
+        _,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    let pool = scenario.take_shared_by_id<Pool<USDT, USDC>>(pool_id);
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+
+    registry.disable_deepbook_pool_ungated(&admin_cap, &pool, &clock);
+    let (registered, enabled) = registry.pair_state(pool_id);
+    assert!(registered && !enabled);
+
+    // Already closed: a second call changes nothing and doesn't abort.
+    registry.disable_deepbook_pool_ungated(&admin_cap, &pool, &clock);
+    let (registered, enabled) = registry.pair_state(pool_id);
+    assert!(registered && !enabled);
+
+    destroy(pause_cap);
+    return_shared(pool);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test]
+fun disable_deepbook_pool_ungated_closes_pair_after_spot_pause() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        _,
+        pool_id,
+        core_registry_id,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    scenario.next_tx(test_constants::admin());
+    let mut core_registry = scenario.take_shared_by_id<Registry>(core_registry_id);
+    let mut pool = scenario.take_shared_by_id<Pool<USDT, USDC>>(pool_id);
+    pause_spot_and_sweep(&mut core_registry, &mut pool, &mut scenario);
+
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    registry.disable_deepbook_pool_ungated(&admin_cap, &pool, &clock);
+    let (registered, enabled) = registry.pair_state(pool_id);
+    assert!(registered && !enabled);
+
+    return_shared(pool);
+    return_shared(core_registry);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+/// Why the ungated setter exists: after a swept spot pause, the existing
+/// reduce-only setter aborts reading `pool.id()`.
+#[test, expected_failure(abort_code = pool::EPackageVersionDisabled)]
+fun disable_deepbook_pool_aborts_after_spot_pause() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        _,
+        pool_id,
+        core_registry_id,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    scenario.next_tx(test_constants::admin());
+    let mut core_registry = scenario.take_shared_by_id<Registry>(core_registry_id);
+    let mut pool = scenario.take_shared_by_id<Pool<USDT, USDC>>(pool_id);
+    pause_spot_and_sweep(&mut core_registry, &mut pool, &mut scenario);
+
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    registry.disable_deepbook_pool(&admin_cap, &mut pool, &clock);
+
+    return_shared(pool);
+    return_shared(core_registry);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = margin_registry::EPoolNotRegistered)]
+fun disable_deepbook_pool_ungated_unregistered_pool_aborts() {
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    let (pool_id, _) = test_helpers::create_pool_for_testing<USDT, USDC>(&mut scenario);
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    let pool = scenario.take_shared_by_id<Pool<USDT, USDC>>(pool_id);
+    registry.disable_deepbook_pool_ungated(&admin_cap, &pool, &clock);
+
+    return_shared(pool);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+    abort 999
+}
+
+// === Pause-safe stop borrowing ===
+
+#[test]
+fun disable_deepbook_pool_for_loan_ungated_stops_lending_while_margin_paused() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        usdc_pool_id,
+        usdt_pool_id,
+        pool_id,
+        _,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    let (usdt_pool_cap, usdc_pool_cap) = test_helpers::get_margin_pool_caps(
+        &mut scenario,
+        usdt_pool_id,
+    );
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+    let mut usdt_pool = scenario.take_shared_by_id<MarginPool<USDT>>(usdt_pool_id);
+    assert!(usdt_pool.deepbook_pool_allowed(pool_id));
+
+    usdt_pool.disable_deepbook_pool_for_loan_ungated(&usdt_pool_cap, pool_id, &clock);
+    assert!(!usdt_pool.deepbook_pool_allowed(pool_id));
+
+    // Already closed: a second call changes nothing and doesn't abort.
+    usdt_pool.disable_deepbook_pool_for_loan_ungated(&usdt_pool_cap, pool_id, &clock);
+    assert!(!usdt_pool.deepbook_pool_allowed(pool_id));
+
+    // The other margin pool keeps lending to the pair.
+    let usdc_pool = scenario.take_shared_by_id<MarginPool<USDC>>(usdc_pool_id);
+    assert!(usdc_pool.deepbook_pool_allowed(pool_id));
+
+    destroy(pause_cap);
+    return_shared(usdt_pool);
+    return_shared(usdc_pool);
+    destroy(usdt_pool_cap);
+    destroy(usdc_pool_cap);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test, expected_failure(abort_code = margin_pool::EInvalidMarginPoolCap)]
+fun disable_deepbook_pool_for_loan_ungated_wrong_cap_aborts() {
+    let (
+        mut scenario,
+        clock,
+        admin_cap,
+        maintainer_cap,
+        _,
+        usdt_pool_id,
+        pool_id,
+        _,
+    ) = test_helpers::setup_usdc_usdt_deepbook_margin();
+    let (usdt_pool_cap, usdc_pool_cap) = test_helpers::get_margin_pool_caps(
+        &mut scenario,
+        usdt_pool_id,
+    );
+    let mut usdt_pool = scenario.take_shared_by_id<MarginPool<USDT>>(usdt_pool_id);
+    usdt_pool.disable_deepbook_pool_for_loan_ungated(&usdc_pool_cap, pool_id, &clock);
+
+    return_shared(usdt_pool);
+    destroy(usdt_pool_cap);
+    destroy(usdc_pool_cap);
+    let registry = scenario.take_shared<MarginRegistry>();
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+    abort 999
+}
+
+// === Create a margin pool and keep its cap ===
+
+#[test]
+fun create_margin_pool_with_cap_returns_the_new_pools_cap() {
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+
+    let margin_pool_cap = margin_pool::create_margin_pool_with_cap<USDC>(
+        &mut registry,
+        test_helpers::default_protocol_config(),
+        &maintainer_cap,
+        &clock,
+        scenario.ctx(),
+    );
+    assert_eq!(margin_pool_cap.margin_pool_id(), registry.get_margin_pool_id<USDC>());
+
+    // Nothing was sent to the signer.
+    scenario.next_tx(test_constants::admin());
+    assert!(!scenario.has_most_recent_for_sender<MarginPoolCap>());
+
+    destroy(margin_pool_cap);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
+#[test, expected_failure(abort_code = margin_registry::EMarginPoolAlreadyExists)]
+fun create_margin_pool_with_cap_same_asset_aborts() {
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    test_helpers::create_margin_pool<USDC>(
+        &mut scenario,
+        &maintainer_cap,
+        test_helpers::default_protocol_config(),
+        &clock,
+    );
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    let margin_pool_cap = margin_pool::create_margin_pool_with_cap<USDC>(
+        &mut registry,
+        test_helpers::default_protocol_config(),
+        &maintainer_cap,
+        &clock,
+        scenario.ctx(),
+    );
+
+    destroy(margin_pool_cap);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = margin_registry::EMaintainerCapNotValid)]
+fun create_margin_pool_with_cap_revoked_maintainer_aborts() {
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    registry.revoke_maintainer_cap(&admin_cap, object::id(&maintainer_cap), &clock);
+    let margin_pool_cap = margin_pool::create_margin_pool_with_cap<USDC>(
+        &mut registry,
+        test_helpers::default_protocol_config(),
+        &maintainer_cap,
+        &clock,
+        scenario.ctx(),
+    );
+
+    destroy(margin_pool_cap);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+    abort 999
+}
+
+/// Unlike the setters above, creating a pool stays behind the version gate.
+#[test, expected_failure(abort_code = margin_registry::EPackageVersionDisabled)]
+fun create_margin_pool_with_cap_while_paused_aborts() {
+    let (mut scenario, clock, admin_cap, maintainer_cap) = test_helpers::setup_margin_registry();
+    scenario.next_tx(test_constants::admin());
+    let mut registry = scenario.take_shared<MarginRegistry>();
+    let pause_cap = pause_margin(&mut registry, &admin_cap, &clock, &mut scenario);
+    let margin_pool_cap = margin_pool::create_margin_pool_with_cap<USDC>(
+        &mut registry,
+        test_helpers::default_protocol_config(),
+        &maintainer_cap,
+        &clock,
+        scenario.ctx(),
+    );
+
+    destroy(pause_cap);
+    destroy(margin_pool_cap);
+    test_helpers::cleanup_margin_test(registry, admin_cap, maintainer_cap, clock, scenario);
+    abort 999
+}

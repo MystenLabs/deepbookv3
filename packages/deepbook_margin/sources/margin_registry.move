@@ -331,6 +331,32 @@ public fun disable_deepbook_pool<BaseAsset, QuoteAsset>(
     });
 }
 
+/// Puts a deepbook pool in reduce-only mode while margin or spot is paused.
+/// Skips the margin version gate, like `enable_version`, and identifies the
+/// pool by object id because `pool.id()` aborts once a spot pause is swept to
+/// the pool. It can only close a pool, and does nothing if it's already closed,
+/// so an incident can close a pair before a re-enable runs.
+public fun disable_deepbook_pool_ungated<BaseAsset, QuoteAsset>(
+    self: &mut MarginRegistry,
+    _admin_cap: &MarginAdminCap,
+    pool: &Pool<BaseAsset, QuoteAsset>,
+    clock: &Clock,
+) {
+    let pool_id = object::id(pool);
+    let inner: &mut MarginRegistryInner = self.inner.load_value_mut();
+    assert!(inner.pool_registry.contains(pool_id), EPoolNotRegistered);
+
+    let config = inner.pool_registry.borrow_mut(pool_id);
+    if (config.enabled) {
+        config.enabled = false;
+        event::emit(DeepbookPoolUpdated {
+            pool_id,
+            enabled: false,
+            timestamp: clock.timestamp_ms(),
+        });
+    };
+}
+
 /// Updates risk params for a deepbook pool as the admin.
 public fun update_risk_params<BaseAsset, QuoteAsset>(
     self: &mut MarginRegistry,
@@ -788,17 +814,8 @@ public fun target_liquidation_risk_ratio(self: &MarginRegistry, deepbook_pool_id
 /// the valid band, so a later risk-param change can't strand it below
 /// liquidation.
 public fun min_open_risk_ratio(self: &MarginRegistry, deepbook_pool_id: ID): u64 {
-    let liquidation = self.liquidation_risk_ratio(deepbook_pool_id);
-    let min_borrow = self.min_borrow_risk_ratio(deepbook_pool_id);
-    let default = (liquidation + min_borrow) / 2;
-
-    let key = MinOpenRiskRatioKey(deepbook_pool_id);
-    if (self.id.exists_with_type<MinOpenRiskRatioKey, u64>(key)) {
-        let stored = *self.id.borrow<MinOpenRiskRatioKey, u64>(key);
-        if (stored > liquidation && stored <= min_borrow) stored else default
-    } else {
-        default
-    }
+    let config = self.get_pool_config(deepbook_pool_id);
+    self.effective_min_open_risk_ratio(deepbook_pool_id, config)
 }
 
 public fun user_liquidation_reward(self: &MarginRegistry, deepbook_pool_id: ID): u64 {
@@ -819,6 +836,77 @@ public fun allowed_maintainers(self: &MarginRegistry): VecSet<ID> {
 public fun allowed_pause_caps(self: &MarginRegistry): VecSet<ID> {
     let inner = self.load_inner();
     inner.allowed_pause_caps
+}
+
+// === Ungated Views ===
+// These skip the margin version gate, so they keep working while margin is
+// paused. The admin timelock reads them to decide whether a change only
+// tightens a setting, and to check its install against the live registry.
+
+/// The registry's `allowed_versions` set, readable while paused.
+public fun allowed_versions(self: &MarginRegistry): VecSet<u64> {
+    let inner: &MarginRegistryInner = self.inner.load_value();
+    inner.allowed_versions
+}
+
+/// The pool's price tolerance. Before the pool's first price update, returns
+/// the default that update will store.
+public fun price_tolerance(self: &MarginRegistry, deepbook_pool_id: ID): u64 {
+    let key = CurrentPriceKey { pool_id: deepbook_pool_id };
+    if (self.id.exists_with_type<CurrentPriceKey, CurrentPriceData>(key)) {
+        self.id.borrow<CurrentPriceKey, CurrentPriceData>(key).tolerance
+    } else {
+        margin_constants::default_price_tolerance()
+    }
+}
+
+/// The pool's max price age in ms. Before the pool's first price update,
+/// returns the default that update will store.
+public fun max_price_age_ms(self: &MarginRegistry, deepbook_pool_id: ID): u64 {
+    let key = CurrentPriceKey { pool_id: deepbook_pool_id };
+    if (self.id.exists_with_type<CurrentPriceKey, CurrentPriceData>(key)) {
+        self.id.borrow<CurrentPriceKey, CurrentPriceData>(key).max_price_age_ms
+    } else {
+        margin_constants::default_max_price_age_ms()
+    }
+}
+
+/// Returns the per-pool max limit-order TTL in ms. Falls back to the default
+/// when the admin has not set a pool-specific value.
+public fun max_order_ttl_ms(self: &MarginRegistry, pool_id: ID): u64 {
+    let key = MaxOrderTtlKey(pool_id);
+    if (self.id.exists_with_type<MaxOrderTtlKey, u64>(key)) {
+        *self.id.borrow<MaxOrderTtlKey, u64>(key)
+    } else {
+        margin_constants::default_max_order_ttl_ms()
+    }
+}
+
+/// The `min_open_risk_ratio` the pool enforces, the same value
+/// `min_open_risk_ratio` returns, readable while paused.
+public fun min_open_risk_ratio_ungated(self: &MarginRegistry, deepbook_pool_id: ID): u64 {
+    let inner: &MarginRegistryInner = self.inner.load_value();
+    assert!(inner.pool_registry.contains(deepbook_pool_id), EPoolNotRegistered);
+    self.effective_min_open_risk_ratio(
+        deepbook_pool_id,
+        inner.pool_registry.borrow(deepbook_pool_id),
+    )
+}
+
+/// Whether a deepbook pool is registered for margin, and whether it's enabled.
+/// Takes the pool's object id, so it also works after a spot pause.
+public fun pair_state(self: &MarginRegistry, deepbook_pool_id: ID): (bool, bool) {
+    let inner: &MarginRegistryInner = self.inner.load_value();
+    if (inner.pool_registry.contains(deepbook_pool_id)) {
+        (true, inner.pool_registry.borrow(deepbook_pool_id).enabled)
+    } else {
+        (false, false)
+    }
+}
+
+/// The margin pool a `MarginPoolCap` controls.
+public fun margin_pool_id(margin_pool_cap: &MarginPoolCap): ID {
+    margin_pool_cap.margin_pool_id
 }
 
 // === Public-Package Functions ===
@@ -869,17 +957,31 @@ public(package) fun register_margin_pool(
     maintainer_cap: &MaintainerCap,
     ctx: &mut TxContext,
 ) {
+    let margin_pool_cap = self.register_margin_pool_with_cap(
+        key,
+        margin_pool_id,
+        maintainer_cap,
+        ctx,
+    );
+    transfer::public_transfer(margin_pool_cap, ctx.sender());
+}
+
+public(package) fun register_margin_pool_with_cap(
+    self: &mut MarginRegistry,
+    key: TypeName,
+    margin_pool_id: ID,
+    maintainer_cap: &MaintainerCap,
+    ctx: &mut TxContext,
+): MarginPoolCap {
     self.assert_maintainer_cap_valid(maintainer_cap);
     let inner = self.load_inner_mut();
     assert!(!inner.margin_pools.contains(key), EMarginPoolAlreadyExists);
     inner.margin_pools.add(key, margin_pool_id);
 
-    let margin_pool_cap = MarginPoolCap {
+    MarginPoolCap {
         id: object::new(ctx),
         margin_pool_id,
-    };
-
-    transfer::public_transfer(margin_pool_cap, ctx.sender());
+    }
 }
 
 public(package) fun add_margin_manager(
@@ -953,10 +1055,6 @@ public(package) fun get_config<Config: store + drop>(self: &MarginRegistry): &Co
     self.id.borrow(ConfigKey<Config> {})
 }
 
-public(package) fun margin_pool_id(margin_pool_cap: &MarginPoolCap): ID {
-    margin_pool_cap.margin_pool_id
-}
-
 public(package) fun pool_cap_id(margin_pool_cap: &MarginPoolCap): ID {
     margin_pool_cap.id.to_inner()
 }
@@ -1021,17 +1119,6 @@ public(package) fun assert_price(
     };
 }
 
-/// Returns the per-pool max limit-order TTL in ms. Falls back to the default
-/// when the admin has not set a pool-specific value.
-public(package) fun max_order_ttl_ms(self: &MarginRegistry, pool_id: ID): u64 {
-    let key = MaxOrderTtlKey(pool_id);
-    if (self.id.exists_with_type<MaxOrderTtlKey, u64>(key)) {
-        *self.id.borrow<MaxOrderTtlKey, u64>(key)
-    } else {
-        margin_constants::default_max_order_ttl_ms()
-    }
-}
-
 /// Clamps a user-supplied limit-order `expire_timestamp` to at most
 /// `clock.timestamp_ms() + max_order_ttl_ms(pool_id)`. Applied at every
 /// margin limit-order placement site (regular, reduce-only, TPSL) so a
@@ -1045,6 +1132,27 @@ public(package) fun clamp_expire_timestamp(
 ): u64 {
     let cap = clock.timestamp_ms() + self.max_order_ttl_ms(pool_id);
     if (expire_timestamp > cap) cap else expire_timestamp
+}
+
+/// The stored override only while it sits in `(liquidation, min_borrow]`,
+/// otherwise the midpoint of the two, so a later risk-param change can't
+/// strand it below liquidation.
+fun effective_min_open_risk_ratio(
+    self: &MarginRegistry,
+    deepbook_pool_id: ID,
+    config: &PoolConfig,
+): u64 {
+    let liquidation = config.risk_ratios.liquidation_risk_ratio;
+    let min_borrow = config.risk_ratios.min_borrow_risk_ratio;
+    let default = (liquidation + min_borrow) / 2;
+
+    let key = MinOpenRiskRatioKey(deepbook_pool_id);
+    if (self.id.exists_with_type<MinOpenRiskRatioKey, u64>(key)) {
+        let stored = *self.id.borrow<MinOpenRiskRatioKey, u64>(key);
+        if (stored > liquidation && stored <= min_borrow) stored else default
+    } else {
+        default
+    }
 }
 
 /// Calculate risk parameters based on leverage factor

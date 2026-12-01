@@ -137,39 +137,35 @@ public fun create_margin_pool<Asset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ID {
-    let id = object::new(ctx);
-    let margin_pool_id = id.to_inner();
-    let margin_pool = MarginPool<Asset> {
-        id,
-        vault: balance::zero<Asset>(),
-        state: margin_state::default(clock),
-        config,
-        protocol_fees: protocol_fees::default_protocol_fees(ctx),
-        positions: position_manager::create_position_manager(ctx),
-        allowed_deepbook_pools: vec_set::empty(),
-        rate_limiter: rate_limiter::new(
-            config.rate_limit_capacity(),
-            config.rate_limit_refill_rate_per_ms(),
-            config.rate_limit_enabled(),
-            clock,
-        ),
-        extra_fields: vec_map::empty(),
-    };
-    transfer::share_object(margin_pool);
-
+    let margin_pool_id = share_new_margin_pool<Asset>(config, clock, ctx);
     let asset_type = type_name::with_defining_ids<Asset>();
     registry.register_margin_pool(asset_type, margin_pool_id, maintainer_cap, ctx);
-
-    let maintainer_cap_id = maintainer_cap.maintainer_cap_id();
-    event::emit(MarginPoolCreated {
-        margin_pool_id,
-        maintainer_cap_id,
-        asset_type,
-        config,
-        timestamp: clock.timestamp_ms(),
-    });
+    emit_margin_pool_created(margin_pool_id, maintainer_cap, asset_type, config, clock);
 
     margin_pool_id
+}
+
+/// Same as `create_margin_pool`, but returns the new pool's `MarginPoolCap`
+/// instead of sending it to the signer, so a holder object such as the admin
+/// timelock can keep it.
+public fun create_margin_pool_with_cap<Asset>(
+    registry: &mut MarginRegistry,
+    config: ProtocolConfig,
+    maintainer_cap: &MaintainerCap,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): MarginPoolCap {
+    let margin_pool_id = share_new_margin_pool<Asset>(config, clock, ctx);
+    let asset_type = type_name::with_defining_ids<Asset>();
+    let margin_pool_cap = registry.register_margin_pool_with_cap(
+        asset_type,
+        margin_pool_id,
+        maintainer_cap,
+        ctx,
+    );
+    emit_margin_pool_created(margin_pool_id, maintainer_cap, asset_type, config, clock);
+
+    margin_pool_cap
 }
 
 /// Allow a margin manager tied to a deepbook pool to borrow from the margin pool.
@@ -216,6 +212,29 @@ public fun disable_deepbook_pool_for_loan<Asset>(
     });
 }
 
+/// Stops new borrows for a deepbook pool while margin is paused. Skips the
+/// margin version gate, like `enable_version`. It can only close lending, and
+/// does nothing if the pool already can't borrow, so an incident can stop
+/// lending before a re-enable runs.
+public fun disable_deepbook_pool_for_loan_ungated<Asset>(
+    self: &mut MarginPool<Asset>,
+    margin_pool_cap: &MarginPoolCap,
+    deepbook_pool_id: ID,
+    clock: &Clock,
+) {
+    assert!(margin_pool_cap.margin_pool_id() == self.id(), EInvalidMarginPoolCap);
+    if (self.allowed_deepbook_pools.contains(&deepbook_pool_id)) {
+        self.allowed_deepbook_pools.remove(&deepbook_pool_id);
+        event::emit(DeepbookPoolUpdated {
+            margin_pool_id: self.id(),
+            pool_cap_id: margin_pool_cap.pool_cap_id(),
+            deepbook_pool_id,
+            enabled: false,
+            timestamp: clock.timestamp_ms(),
+        });
+    };
+}
+
 /// Updates interest params for the margin pool
 public fun update_interest_params<Asset>(
     self: &mut MarginPool<Asset>,
@@ -229,6 +248,10 @@ public fun update_interest_params<Asset>(
     let margin_pool_id = self.id();
     let protocol_fees = self.state.update(&self.config, clock);
     self.protocol_fees.increase_fees_accrued(margin_pool_id, protocol_fees);
+    // `update` holds the timestamp while interest on the current borrow
+    // truncates to zero. Restart it before switching curves, so the new curve
+    // isn't charged over the held window (DBU-1123).
+    self.state.restart_interest_clock(clock);
     self.config.set_interest_config(interest_config);
 
     event::emit(InterestParamsUpdated {
@@ -707,4 +730,45 @@ public fun rate_limit_capacity<Asset>(self: &MarginPool<Asset>): u64 {
 /// Returns the rate limit refill rate per millisecond
 public fun rate_limit_refill_rate_per_ms<Asset>(self: &MarginPool<Asset>): u64 {
     self.rate_limiter.refill_rate_per_ms()
+}
+
+// === Private Functions ===
+fun share_new_margin_pool<Asset>(config: ProtocolConfig, clock: &Clock, ctx: &mut TxContext): ID {
+    let id = object::new(ctx);
+    let margin_pool_id = id.to_inner();
+    let margin_pool = MarginPool<Asset> {
+        id,
+        vault: balance::zero<Asset>(),
+        state: margin_state::default(clock),
+        config,
+        protocol_fees: protocol_fees::default_protocol_fees(ctx),
+        positions: position_manager::create_position_manager(ctx),
+        allowed_deepbook_pools: vec_set::empty(),
+        rate_limiter: rate_limiter::new(
+            config.rate_limit_capacity(),
+            config.rate_limit_refill_rate_per_ms(),
+            config.rate_limit_enabled(),
+            clock,
+        ),
+        extra_fields: vec_map::empty(),
+    };
+    transfer::share_object(margin_pool);
+
+    margin_pool_id
+}
+
+fun emit_margin_pool_created(
+    margin_pool_id: ID,
+    maintainer_cap: &MaintainerCap,
+    asset_type: TypeName,
+    config: ProtocolConfig,
+    clock: &Clock,
+) {
+    event::emit(MarginPoolCreated {
+        margin_pool_id,
+        maintainer_cap_id: maintainer_cap.maintainer_cap_id(),
+        asset_type,
+        config,
+        timestamp: clock.timestamp_ms(),
+    });
 }
