@@ -1,6 +1,6 @@
 # admin_lock
 
-`admin_lock` holds DeepBook's admin caps so that every change that could hurt users runs only after a public 48h delay. Changes that can't hurt users, such as pausing, closing a pair or tightening a limit, still run at once. Anyone watching the chain sees the exact arguments of every delayed change two days before it can run.
+`admin_lock` holds DeepBook's admin caps so that every change that could hurt users runs only after a public 48h delay. Changes that can't hurt users, such as closing a pair or tightening a limit, still run at once, and pause caps keep acting on DeepBook directly. Anyone watching the chain sees the exact arguments of every delayed change two days before it can run.
 
 It holds core's `DeepbookAdminCap`, margin's `MarginAdminCap` with every `MarginPoolCap` and `MaintainerCap`, and the liquidation vault's `LiquidationAdminCap`. The `UpgradeCap`s of those packages, and of this one, sit in [`upgrade_lock`](../upgrade_lock/README.md).
 
@@ -12,12 +12,11 @@ It holds core's `DeepbookAdminCap`, margin's `MarginAdminCap` with every `Margin
 
 ## Install
 
-1. Publish the package from the account that will hold the `ProposerCap`s. `init` shares the lock and sends that account the `InstallCap`.
-2. Lock this package's fresh `UpgradeCap` in the upgrade lock, next to the core, margin and vault `UpgradeCap`s.
-3. In one transaction:
+1. Publish the package from the account that will hold the `ProposerCap`s, and in the same transaction lock its fresh `UpgradeCap` in the upgrade lock, next to the core, margin and vault `UpgradeCap`s. `init` shares the lock and sends that account the `InstallCap`.
+2. In one transaction:
    - `install` with the `InstallCap`, the upgrade lock, the four `UpgradeCap` ids, both registries, the version and pause cap lists each registry should have, and the three admin caps. It returns the spot, margin and vault `ProposerCap`s.
-   - `deposit_margin_pool_cap` for every margin pool, and `deposit_maintainer_cap` for every `MaintainerCap`.
-   - `finish_install` with the id of every margin pool. It checks that the lock holds every `MaintainerCap` margin accepts and the `MarginPoolCap` of every margin pool margin has registered, then uses up the `InstallCap`. Nothing else works until it runs.
+   - `deposit_margin_pool_cap` and `margin::seed_margin_pool_at_install` for every margin pool, and `deposit_maintainer_cap` for every `MaintainerCap`.
+   - `finish_install` with the id of every margin pool. It checks that the lock holds every `MaintainerCap` margin accepts, and the `MarginPoolCap` and a seed of every margin pool margin has registered, then uses up the `InstallCap`. Nothing else works until it runs.
 
 `install` checks that this package's `UpgradeCap` is fresh and controls this package, that all four caps use the compatible policy, that the core, margin and vault caps control those packages, and that both registries' version and pause cap lists match the plan.
 
@@ -68,17 +67,16 @@ Margin's `update_risk_params` stores a pair closed. The open-pair variant reopen
 
 `propose_enable_version` aborts for a version that's on, and `execute_enable_version` aborts unless that version's code is published.
 
-A version normally comes back 48h after the proposal. A pause of the newest version the lock turned on can be undone in 6h instead, while all of these hold:
+A version normally comes back 48h after the proposal. A pause of the newest version the lock turned on can be undone in 6h instead, while both of these hold:
 
 - the package's `UpgradeCap` is still in the upgrade lock, at the version it had when the lock turned that version on,
-- no pause cap holder has closed the path,
-- 48h have passed since the last pause cap revoke.
+- no pause cap holder has closed the path.
 
-The ready time is `min(propose + 48h, max(propose + 6h, last revoke + 48h))`. Execute checks the conditions again and falls back to 48h after the proposal if one no longer holds.
+It's never ready sooner than 48h after the last pause cap revoke, so the ready time is `min(propose + 48h, max(propose + 6h, last revoke + 48h))`. Execute checks the conditions again and falls back to 48h after the proposal if one no longer holds.
 
 `install` takes each package's newest version as the highest one in its registry's list, not the code's `current_version()`. A newer version turned on through the lock moves the path up and opens it again, unless the package's `UpgradeCap` has been burned or released.
 
-A holder of one of a registry's pause caps can call `drop_pending_core_enables` or `drop_pending_margin_enables` for a version. It voids every pending enable of that version and, for the newest one, closes the 6h path. Drops work during a pause and between an upgrade of this package and its `migrate`. Core and margin versions are counted apart, so a core pause cap can't void a margin enable.
+A holder of a pause cap on the lock's own copy of that registry's list can call `drop_pending_core_enables` or `drop_pending_margin_enables` for a version. It voids every pending enable of that version and, for the newest one, closes the 6h path. Drops work during a pause and between an upgrade of this package and its `migrate`. Core and margin versions are counted apart, so a core pause cap can't void a margin enable.
 
 ## Linkage
 
@@ -90,7 +88,7 @@ The lock keeps its own version number, and every action checks it. After an upgr
 
 ## Reads
 
-`delay_ms`, `fast_delay_ms`, `window_ms`, `version`, `installed`, `upgrade_locks_id`, `upgrade_cap_ids`, `proposer_cap_ids`, `role` (on a `ProposerCap`), `core_pause_caps`, `margin_pause_caps`, `last_revoke_ms`, `fast_path`, `active_maintainers`, `has_margin_pool_cap`, `is_seeded`, `next_proposal_id`, `has_proposal`, `proposal` and `counter`.
+`delay_ms`, `fast_delay_ms`, `window_ms`, `version`, `installed`, `upgrade_locks_id`, `upgrade_cap_ids`, `proposer_cap_ids`, `role` (on a `ProposerCap`), `core_pause_caps`, `margin_pause_caps`, `last_revoke_ms`, `fast_path`, `active_maintainers`, `has_margin_pool_cap`, `is_seeded`, `next_proposal_id`, `has_proposal`, `proposal` and `proposal_settings_unchanged`, which tells whether a pending proposal has been voided by a setting changing.
 
 ## Events
 
