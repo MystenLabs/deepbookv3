@@ -905,6 +905,14 @@ public fun pair_state(self: &MarginRegistry, deepbook_pool_id: ID): (bool, bool)
     }
 }
 
+/// How many margin pools are registered, one per asset. Each pool has exactly
+/// one `MarginPoolCap`, so the admin timelock's install checks that it holds
+/// this many.
+public fun margin_pool_count(self: &MarginRegistry): u64 {
+    let inner: &MarginRegistryInner = self.inner.load_value();
+    inner.margin_pools.length()
+}
+
 /// The margin pool a `MarginPoolCap` controls.
 public fun margin_pool_id(margin_pool_cap: &MarginPoolCap): ID {
     margin_pool_cap.margin_pool_id
