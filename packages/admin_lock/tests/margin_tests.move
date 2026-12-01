@@ -1406,6 +1406,58 @@ fun loosen_min_open_on_a_replaced_pool_aborts() {
     abort 999
 }
 
+#[test, expected_failure(abort_code = admin_lock::ESettingChanged)]
+fun risk_update_voids_a_pending_min_open_loosen() {
+    // The min open floor follows the pair's risk numbers, so a risk update
+    // that runs first voids a pending loosen of it.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, mut margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let (mut pool, _btc_pool, _usdc_pool) = test_env::setup_pair<BTC, USDC>(
+        &mut lock,
+        &caps,
+        &ids,
+        &mut registry,
+        &mut margin_registry,
+        &clock,
+        &mut scenario,
+    );
+    enable_pair(&mut lock, &caps, &mut margin_registry, &mut pool, &mut clock);
+    let min_open_id = margin::propose_loosen_min_open_risk_ratio(
+        &mut lock,
+        caps.margin(),
+        &margin_registry,
+        &pool,
+        LOWER_MIN_OPEN,
+        &clock,
+    );
+    let risk_id = margin::propose_update_risk_params(
+        &mut lock,
+        caps.margin(),
+        &margin_registry,
+        &pool,
+        test_constants::min_withdraw_risk_ratio(),
+        test_constants::min_borrow_risk_ratio(),
+        LOWER_LIQUIDATION,
+        test_constants::target_liquidation_risk_ratio(),
+        test_constants::user_liquidation_reward(),
+        test_constants::pool_liquidation_reward(),
+        &clock,
+    );
+    clock.increment_for_testing(DELAY_MS);
+    margin::execute_update_risk_params(&mut lock, &mut margin_registry, &mut pool, risk_id, &clock);
+    margin::execute_loosen_min_open_risk_ratio(
+        &mut lock,
+        &mut margin_registry,
+        &pool,
+        min_open_id,
+        &clock,
+    );
+    abort 999
+}
+
 // === Limits ===
 
 #[test]

@@ -559,7 +559,8 @@ public fun propose_enable_deepbook_pool<BaseAsset, QuoteAsset>(
             admin_lock::object_key(pair_risk_kind!(), pool_id),
             admin_lock::object_key(pair_on_kind!(), pool_id),
         ],
-        EnableDeepbookPool<BaseAsset, QuoteAsset> { pool_id },
+        EnableDeepbookPool<BaseAsset,
+        QuoteAsset> { pool_id },
         clock,
     )
 }
@@ -1004,6 +1005,8 @@ public fun execute_loosen_max_order_ttl<BaseAsset, QuoteAsset>(
     lock.bump(admin_lock::object_key(max_order_ttl_kind!(), pool_id));
 }
 
+/// Records the pair's risk counter too, because without a valid override
+/// margin derives the floor from the pair's liquidation and borrow ratios.
 public fun propose_loosen_min_open_risk_ratio<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
     proposer_cap: &ProposerCap,
@@ -1017,7 +1020,10 @@ public fun propose_loosen_min_open_risk_ratio<BaseAsset, QuoteAsset>(
     lock.propose(
         proposer_cap,
         admin_lock::margin_role!(),
-        vector[admin_lock::object_key(min_open_kind!(), pool_id)],
+        vector[
+            admin_lock::object_key(min_open_kind!(), pool_id),
+            admin_lock::object_key(pair_risk_kind!(), pool_id),
+        ],
         LoosenMinOpenRiskRatio<BaseAsset, QuoteAsset> { pool_id, min_open_risk_ratio },
         clock,
     )
