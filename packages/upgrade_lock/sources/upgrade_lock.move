@@ -47,6 +47,7 @@ const ENotReady: u64 = 9;
 const EWindowExpired: u64 = 10;
 const ECapNotLocked: u64 = 11;
 const ENotNewerVersion: u64 = 12;
+const EReleaseToSelf: u64 = 13;
 
 // === Constants ===
 /// The package version this code runs as. Bump it in every upgrade of this
@@ -104,13 +105,13 @@ public struct PendingBurn has drop, store {
 }
 
 // === Events ===
-public struct LockInstalled has copy, drop {
+public struct LockInstalledEvent has copy, drop {
     lock_id: ID,
     own_cap_id: ID,
     proposer_cap_id: ID,
 }
 
-public struct CapLocked has copy, drop {
+public struct CapLockedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     package: ID,
@@ -119,7 +120,7 @@ public struct CapLocked has copy, drop {
     proposer_cap_id: ID,
 }
 
-public struct CapReceived has copy, drop {
+public struct CapReceivedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     package: ID,
@@ -128,7 +129,7 @@ public struct CapReceived has copy, drop {
     proposer_cap_id: ID,
 }
 
-public struct UpgradeProposed has copy, drop {
+public struct UpgradeProposedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     package: ID,
@@ -136,7 +137,7 @@ public struct UpgradeProposed has copy, drop {
     ready_ms: u64,
 }
 
-public struct ReleaseProposed has copy, drop {
+public struct ReleaseProposedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     package: ID,
@@ -144,44 +145,44 @@ public struct ReleaseProposed has copy, drop {
     ready_ms: u64,
 }
 
-public struct BurnProposed has copy, drop {
+public struct BurnProposedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     package: ID,
     ready_ms: u64,
 }
 
-public struct ProposalCancelled has copy, drop {
+public struct ProposalCancelledEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
 }
 
-public struct UpgradeAuthorized has copy, drop {
+public struct UpgradeAuthorizedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     digest: vector<u8>,
 }
 
-public struct UpgradeCommitted has copy, drop {
+public struct UpgradeCommittedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     package: ID,
     version: u64,
 }
 
-public struct CapReleased has copy, drop {
+public struct CapReleasedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     to: address,
 }
 
-public struct CapBurned has copy, drop {
+public struct CapBurnedEvent has copy, drop {
     lock_id: ID,
     upgrade_cap_id: ID,
     package: ID,
 }
 
-public struct LockMigrated has copy, drop {
+public struct LockMigratedEvent has copy, drop {
     lock_id: ID,
     from_version: u64,
     to_version: u64,
@@ -233,6 +234,14 @@ public fun cap_policy(self: &UpgradeLocks, upgrade_cap_id: ID): u8 {
     self.locked_cap(upgrade_cap_id).upgrade_policy()
 }
 
+/// The original id of the locked cap's package, which never changes across
+/// upgrades. Lets another package check on chain which locked cap controls
+/// which package. Unit tests can't call it, because its native needs a
+/// package published on chain.
+public fun cap_original_package(self: &UpgradeLocks, upgrade_cap_id: ID): ID {
+    self.locked_cap(upgrade_cap_id).original_package_id()
+}
+
 /// The id of the one `ProposerCap` that acts on the locked cap.
 public fun proposer_cap_id(self: &UpgradeLocks, upgrade_cap_id: ID): ID {
     assert!(self.proposers.contains(upgrade_cap_id), ECapNotLocked);
@@ -281,15 +290,17 @@ public fun install(
 ): ProposerCap {
     self.assert_current_version();
     assert!(self.own_cap_id.is_none(), EAlreadyInstalled);
-    assert!(own_cap.upgrade_package() == own_package_id(), ENotOwnPackage);
+    // An upgrade moves the cap to a new package id, so check the version first:
+    // an upgraded own cap would otherwise fail the package check instead.
     assert!(own_cap.version() == 1, EOwnCapNotFresh);
+    assert!(own_cap.upgrade_package() == own_package_id(), ENotOwnPackage);
     let InstallCap { id } = install_cap;
     id.delete();
 
     let own_cap_id = object::id(&own_cap);
     self.own_cap_id = option::some(own_cap_id);
     let proposer_cap = self.add_cap(own_cap, ctx);
-    event::emit(LockInstalled {
+    event::emit(LockInstalledEvent {
         lock_id: object::id(self),
         own_cap_id,
         proposer_cap_id: object::id(&proposer_cap),
@@ -332,7 +343,7 @@ public fun receive(
     let version = cap.version();
     let policy = cap.upgrade_policy();
     let proposer_cap = self.add_cap(cap, ctx);
-    event::emit(CapReceived {
+    event::emit(CapReceivedEvent {
         lock_id: object::id(self),
         upgrade_cap_id,
         package,
@@ -359,7 +370,7 @@ public fun propose_upgrade(
     self.clear_lapsed(upgrade_cap_id, clock);
     let ready_ms = clock.timestamp_ms() + delay!();
     self.id.add(PendingKey(upgrade_cap_id), PendingUpgrade { digest, ready_ms });
-    event::emit(UpgradeProposed {
+    event::emit(UpgradeProposedEvent {
         lock_id: object::id(self),
         upgrade_cap_id,
         package: self.cap_package(upgrade_cap_id),
@@ -377,11 +388,15 @@ public fun propose_release(
 ) {
     self.assert_current_version();
     self.assert_proposer(proposer_cap);
+    // The cap would land back here with its `ProposerCap` already dead, and
+    // only the lock's own `ProposerCap` can take it in, which for the lock's
+    // own cap is the one just killed.
+    assert!(to != object::id(self).to_address(), EReleaseToSelf);
     let upgrade_cap_id = proposer_cap.upgrade_cap_id;
     self.clear_lapsed(upgrade_cap_id, clock);
     let ready_ms = clock.timestamp_ms() + delay!();
     self.id.add(PendingKey(upgrade_cap_id), PendingRelease { to, ready_ms });
-    event::emit(ReleaseProposed {
+    event::emit(ReleaseProposedEvent {
         lock_id: object::id(self),
         upgrade_cap_id,
         package: self.cap_package(upgrade_cap_id),
@@ -398,7 +413,7 @@ public fun propose_burn(self: &mut UpgradeLocks, proposer_cap: &ProposerCap, clo
     self.clear_lapsed(upgrade_cap_id, clock);
     let ready_ms = clock.timestamp_ms() + delay!();
     self.id.add(PendingKey(upgrade_cap_id), PendingBurn { ready_ms });
-    event::emit(BurnProposed {
+    event::emit(BurnProposedEvent {
         lock_id: object::id(self),
         upgrade_cap_id,
         package: self.cap_package(upgrade_cap_id),
@@ -413,7 +428,7 @@ public fun cancel(self: &mut UpgradeLocks, proposer_cap: &ProposerCap) {
     let upgrade_cap_id = proposer_cap.upgrade_cap_id;
     assert!(self.has_pending(upgrade_cap_id), ENoPendingAction);
     self.remove_pending(upgrade_cap_id);
-    event::emit(ProposalCancelled { lock_id: object::id(self), upgrade_cap_id });
+    event::emit(ProposalCancelledEvent { lock_id: object::id(self), upgrade_cap_id });
 }
 
 /// Anyone, once the upgrade has matured. Returns the ticket for exactly the
@@ -424,7 +439,7 @@ public fun authorize(self: &mut UpgradeLocks, upgrade_cap_id: ID, clock: &Clock)
     assert!(self.id.exists_with_type<PendingKey, PendingUpgrade>(key), ENoPendingAction);
     let PendingUpgrade { digest, ready_ms } = self.id.remove(key);
     assert_runnable(ready_ms, clock);
-    event::emit(UpgradeAuthorized { lock_id: object::id(self), upgrade_cap_id, digest });
+    event::emit(UpgradeAuthorizedEvent { lock_id: object::id(self), upgrade_cap_id, digest });
 
     let cap = self.caps.borrow_mut(upgrade_cap_id);
     let policy = cap.upgrade_policy();
@@ -440,7 +455,12 @@ public fun commit(self: &mut UpgradeLocks, receipt: UpgradeReceipt) {
     cap.commit_upgrade(receipt);
     let package = cap.upgrade_package();
     let version = cap.version();
-    event::emit(UpgradeCommitted { lock_id: object::id(self), upgrade_cap_id, package, version });
+    event::emit(UpgradeCommittedEvent {
+        lock_id: object::id(self),
+        upgrade_cap_id,
+        package,
+        version,
+    });
 }
 
 /// Anyone, once the release has matured. Sends the cap to the proposed
@@ -454,7 +474,7 @@ public fun release(self: &mut UpgradeLocks, upgrade_cap_id: ID, clock: &Clock) {
 
     self.proposers.remove(upgrade_cap_id);
     let cap = self.caps.remove(upgrade_cap_id);
-    event::emit(CapReleased { lock_id: object::id(self), upgrade_cap_id, to });
+    event::emit(CapReleasedEvent { lock_id: object::id(self), upgrade_cap_id, to });
     transfer::public_transfer(cap, to);
 }
 
@@ -470,7 +490,7 @@ public fun burn(self: &mut UpgradeLocks, upgrade_cap_id: ID, clock: &Clock) {
     self.proposers.remove(upgrade_cap_id);
     let cap = self.caps.remove(upgrade_cap_id);
     let package = cap.upgrade_package();
-    event::emit(CapBurned { lock_id: object::id(self), upgrade_cap_id, package });
+    event::emit(CapBurnedEvent { lock_id: object::id(self), upgrade_cap_id, package });
     package::make_immutable(cap);
 }
 
@@ -482,7 +502,7 @@ public fun migrate(self: &mut UpgradeLocks, own_proposer_cap: &ProposerCap) {
     let from_version = self.version;
     assert!(from_version < current_version!(), ENotNewerVersion);
     self.version = current_version!();
-    event::emit(LockMigrated {
+    event::emit(LockMigratedEvent {
         lock_id: object::id(self),
         from_version,
         to_version: current_version!(),
@@ -494,6 +514,11 @@ fun assert_current_version(self: &UpgradeLocks) {
     assert!(self.version == current_version!(), EVersionNotCurrent);
 }
 
+fun assert_own_proposer(self: &UpgradeLocks, proposer_cap: &ProposerCap) {
+    self.assert_proposer(proposer_cap);
+    assert!(self.own_cap_id == option::some(proposer_cap.upgrade_cap_id), EInvalidProposerCap);
+}
+
 fun assert_proposer(self: &UpgradeLocks, proposer_cap: &ProposerCap) {
     let upgrade_cap_id = proposer_cap.upgrade_cap_id;
     assert!(self.proposers.contains(upgrade_cap_id), EInvalidProposerCap);
@@ -501,11 +526,6 @@ fun assert_proposer(self: &UpgradeLocks, proposer_cap: &ProposerCap) {
         *self.proposers.borrow(upgrade_cap_id) == object::id(proposer_cap),
         EInvalidProposerCap,
     );
-}
-
-fun assert_own_proposer(self: &UpgradeLocks, proposer_cap: &ProposerCap) {
-    self.assert_proposer(proposer_cap);
-    assert!(self.own_cap_id == option::some(proposer_cap.upgrade_cap_id), EInvalidProposerCap);
 }
 
 /// This package's original id, read at run time. `@upgrade_lock` can't be
@@ -524,7 +544,7 @@ fun add_cap(self: &mut UpgradeLocks, cap: UpgradeCap, ctx: &mut TxContext): Prop
 
 fun emit_cap_locked(self: &UpgradeLocks, upgrade_cap_id: ID, proposer_cap_id: ID) {
     let cap = self.locked_cap(upgrade_cap_id);
-    event::emit(CapLocked {
+    event::emit(CapLockedEvent {
         lock_id: object::id(self),
         upgrade_cap_id,
         package: cap.upgrade_package(),
