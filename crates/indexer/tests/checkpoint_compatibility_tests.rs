@@ -31,3 +31,13 @@ fn decodes_testnet_validity_transaction_that_stalled_ingestion() {
     }
     assert_eq!(bcs::to_bytes(&transaction).unwrap(), bytes);
 }
+
+// The previous framework SDK rejects the ML-DSA-65 user signature (flag 0x07).
+#[test]
+fn decodes_testnet_checkpoint_with_mldsa65_signature() {
+    let bytes = include_bytes!("fixtures/testnet-mldsa65-411075747.bcs");
+    let contents: checkpoint_sdk_types::CheckpointContents =
+        bcs::from_bytes(bytes).expect("Testnet checkpoint 411075747 must remain decodable");
+    assert_eq!(contents.transactions().len(), 11);
+    assert_eq!(bcs::to_bytes(&contents).unwrap(), bytes);
+}
