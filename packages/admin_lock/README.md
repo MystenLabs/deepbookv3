@@ -67,6 +67,8 @@ Margin's `update_risk_params` stores a pair closed. The open-pair variant reopen
 
 `propose_enable_version` aborts for a version that's on, and `execute_enable_version` aborts unless that version's code is published.
 
+A core enable or pause changes only the registry's list. Each core pool keeps its own copy, so after `spot::execute_enable_version`, and after a pause cap holder turns a version off, run `pool::update_pool_allowed_versions` on every pool. Anyone can call it, and until it runs a pool keeps its old list. Margin pools read the registry, so a margin enable needs no follow-up.
+
 A version normally comes back 48h after the proposal. A pause of the newest version the lock turned on can be undone in 6h instead, while both of these hold:
 
 - the package's `UpgradeCap` is still in the upgrade lock, at the version it had when the lock turned that version on,
