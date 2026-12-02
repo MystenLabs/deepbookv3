@@ -21,6 +21,7 @@ paths:
 - `scripts/transactions/createPermissionlessPool.ts`, `deepbookMarketMaker.ts` — SDK usage examples.
 - `scripts/config/constants.ts` — the DeepBook core `upgradeCapID`, the core `adminCapID` and `registryID` that `mainPackageUpgradeEnableVersion.ts` spends, the margin `marginUpgradeCapID`, `marginAdminCapID` and `marginRegistryID` that `marginPackageUpgradeEnableVersion.ts` spends, the `liquidationUpgradeCapID`, `liquidationAdminCapID`, `liquidationVaultID` and `liquidationVaultTraders` that `vaultPackageUpgradeSetTraders.ts` uses, and the `propbookUpgradeCapID` and `predictMathUpgradeCapID` that `propbookPredictMathPackageUpgrade.ts` spends.
 - `scripts/tx/` — output directory for serialized transaction bytes.
+- `scripts/e2e/upgradeLockFork.ts` — the upgrade lock's end-to-end run on a local Mainnet fork (`sui-fork`, from the Sui release tarball): real upgrades of core, margin and the lock itself through the lock, release and `receive`, and the 48h delay passed by moving the fork's clock. It builds copies of the packages, so it never rewrites a tracked `Move.lock`, and sends nothing to Mainnet. Run it by hand with `SUI_FORK_BIN` set. [The upgrade lock README](../../packages/upgrade_lock/README.md#testing) owns what it covers.
 
 The **mainnet multisig admin scripts** (create/disable pools, fund vaults, transfer funds, pool params, margin-pool ops, version enable/disable, MVR/package-registry setup) moved to the private **deepbook-services** repo under `multisig-txs/`, where reads go over gRPC. Build those there, not here.
 
