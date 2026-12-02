@@ -11,7 +11,7 @@ module deepbook_margin::margin_constants;
 // rather than pricing off legacy Core. `disable_version(7)` is what actually takes
 // them off chain — a dependent published against v7 keeps calling v7's bodies
 // through its own linkage table until that version stops being allowed.
-const MARGIN_VERSION: u64 = 8;
+const MARGIN_VERSION: u64 = 9;
 const MAX_RISK_RATIO: u64 = 1_000 * 1_000_000_000; // Risk ratio above 1000 will be considered as 1000
 const DEFAULT_USER_LIQUIDATION_REWARD: u64 = 10_000_000; // 1%
 const DEFAULT_POOL_LIQUIDATION_REWARD: u64 = 40_000_000; // 4%

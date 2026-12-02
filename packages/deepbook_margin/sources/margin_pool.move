@@ -130,6 +130,7 @@ public struct SupplyReferralMinted has copy, drop {
 // === Public Functions * ADMIN *===
 /// Creates and registers a new margin pool. If a same asset pool already exists, abort.
 /// Sends a `MarginPoolCap` to the pool creator. Returns the created margin pool id.
+#[allow(lint(self_transfer))]
 public fun create_margin_pool<Asset>(
     registry: &mut MarginRegistry,
     config: ProtocolConfig,
@@ -137,6 +138,29 @@ public fun create_margin_pool<Asset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ID {
+    let margin_pool_cap = create_margin_pool_with_cap<Asset>(
+        registry,
+        maintainer_cap,
+        config,
+        clock,
+        ctx,
+    );
+    let margin_pool_id = margin_pool_cap.margin_pool_id();
+    transfer::public_transfer(margin_pool_cap, ctx.sender());
+
+    margin_pool_id
+}
+
+/// Same as `create_margin_pool`, but returns the new pool's `MarginPoolCap`
+/// instead of sending it to the signer, so a holder object such as the admin
+/// timelock can keep it.
+public fun create_margin_pool_with_cap<Asset>(
+    registry: &mut MarginRegistry,
+    maintainer_cap: &MaintainerCap,
+    config: ProtocolConfig,
+    clock: &Clock,
+    ctx: &mut TxContext,
+): MarginPoolCap {
     let id = object::new(ctx);
     let margin_pool_id = id.to_inner();
     let margin_pool = MarginPool<Asset> {
@@ -158,7 +182,12 @@ public fun create_margin_pool<Asset>(
     transfer::share_object(margin_pool);
 
     let asset_type = type_name::with_defining_ids<Asset>();
-    registry.register_margin_pool(asset_type, margin_pool_id, maintainer_cap, ctx);
+    let margin_pool_cap = registry.register_margin_pool(
+        asset_type,
+        margin_pool_id,
+        maintainer_cap,
+        ctx,
+    );
 
     let maintainer_cap_id = maintainer_cap.maintainer_cap_id();
     event::emit(MarginPoolCreated {
@@ -169,7 +198,7 @@ public fun create_margin_pool<Asset>(
         timestamp: clock.timestamp_ms(),
     });
 
-    margin_pool_id
+    margin_pool_cap
 }
 
 /// Allow a margin manager tied to a deepbook pool to borrow from the margin pool.
@@ -216,6 +245,30 @@ public fun disable_deepbook_pool_for_loan<Asset>(
     });
 }
 
+/// Stops new borrows for a deepbook pool. It works at any time, including
+/// while margin is paused: it skips the margin version gate, like
+/// `enable_version`. It can only close lending, and does nothing if the pool
+/// already can't borrow, so an incident can stop lending before a re-enable
+/// runs.
+public fun disable_deepbook_pool_for_loan_ungated<Asset>(
+    self: &mut MarginPool<Asset>,
+    margin_pool_cap: &MarginPoolCap,
+    deepbook_pool_id: ID,
+    clock: &Clock,
+) {
+    assert!(margin_pool_cap.margin_pool_id() == self.id(), EInvalidMarginPoolCap);
+    if (self.allowed_deepbook_pools.contains(&deepbook_pool_id)) {
+        self.allowed_deepbook_pools.remove(&deepbook_pool_id);
+        event::emit(DeepbookPoolUpdated {
+            margin_pool_id: self.id(),
+            pool_cap_id: margin_pool_cap.pool_cap_id(),
+            deepbook_pool_id,
+            enabled: false,
+            timestamp: clock.timestamp_ms(),
+        });
+    };
+}
+
 /// Updates interest params for the margin pool
 public fun update_interest_params<Asset>(
     self: &mut MarginPool<Asset>,
@@ -229,6 +282,10 @@ public fun update_interest_params<Asset>(
     let margin_pool_id = self.id();
     let protocol_fees = self.state.update(&self.config, clock);
     self.protocol_fees.increase_fees_accrued(margin_pool_id, protocol_fees);
+    // `update` holds the timestamp while interest on the current borrow
+    // truncates to zero. Restart it before switching curves, so the new curve
+    // isn't charged over the held window (DBU-1123).
+    self.state.restart_interest_clock(clock);
     self.config.set_interest_config(interest_config);
 
     event::emit(InterestParamsUpdated {
