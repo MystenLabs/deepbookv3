@@ -40,7 +40,7 @@ pub(crate) async fn track_metrics(
     let status = response.status();
 
     // save success/failure metrics
-    if status.is_success() {
+    if counts_as_success(status) {
         app.metrics()
             .requests_succeeded
             .with_label_values(&route_labels)
@@ -53,4 +53,24 @@ pub(crate) async fn track_metrics(
     }
 
     response
+}
+
+/// Informational responses count as successes: a WebSocket upgrade leaves this
+/// middleware as 101 Switching Protocols, which must not feed the error-rate
+/// alert.
+fn counts_as_success(status: axum::http::StatusCode) -> bool {
+    status.is_informational() || status.is_success()
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    #[test]
+    fn websocket_upgrade_is_not_a_failed_request() {
+        assert!(super::counts_as_success(StatusCode::SWITCHING_PROTOCOLS));
+        assert!(super::counts_as_success(StatusCode::OK));
+        assert!(!super::counts_as_success(StatusCode::FORBIDDEN));
+        assert!(!super::counts_as_success(StatusCode::INTERNAL_SERVER_ERROR));
+    }
 }
