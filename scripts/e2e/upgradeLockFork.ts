@@ -29,10 +29,11 @@
 // Run from `scripts/`:
 //   SUI_FORK_BIN=/path/to/sui-fork pnpm tsx e2e/upgradeLockFork.ts
 // `SUI_BINARY` picks the sui CLI for the builds (default: `sui` on PATH), and
-// `SUI_FORK_RPC_ADDR` the fork's address (default: 127.0.0.1:9123). Both
+// `SUI_FORK_RPC_ADDR` the fork's address (default: a free loopback port). Both
 // binaries need to support Mainnet's current protocol version.
 
 import { execFileSync, spawn } from "node:child_process";
+import { type AddressInfo, createServer } from "node:net";
 import {
   cpSync,
   mkdtempSync,
@@ -54,7 +55,6 @@ import { marginUpgradeCapID, upgradeCapID } from "../config/constants.js";
 
 const SUI = process.env.SUI_BINARY ?? "sui";
 const SUI_FORK = process.env.SUI_FORK_BIN ?? "sui-fork";
-const RPC_ADDR = process.env.SUI_FORK_RPC_ADDR ?? "127.0.0.1:9123";
 const MAINNET_RPC = "https://fullnode.mainnet.sui.io:443";
 const MAINNET_CHAIN_ID = "35834a8a";
 // One minute past the 48h delay, still inside the 72h window.
@@ -182,13 +182,41 @@ function originalId(pkg: string): string {
 
 let client: SuiGrpcClient;
 
-async function startFork(seed: string): Promise<() => void> {
-  const host = RPC_ADDR.split(":")[0];
+// A loopback address nothing is listening on: the one in SUI_FORK_RPC_ADDR,
+// or a free port. The script must only ever drive the fork it started.
+async function forkAddress(): Promise<string> {
+  const requested = process.env.SUI_FORK_RPC_ADDR;
+  const [host, port] = requested
+    ? [
+        requested.slice(0, requested.lastIndexOf(":")),
+        Number(requested.slice(requested.lastIndexOf(":") + 1)),
+      ]
+    : ["127.0.0.1", 0];
   if (!["127.0.0.1", "localhost"].includes(host)) {
     throw new Error(
-      `SUI_FORK_RPC_ADDR must be a loopback address, got ${RPC_ADDR}`,
+      `SUI_FORK_RPC_ADDR must be a loopback address, got ${requested}`,
     );
   }
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", (e: any) =>
+      reject(
+        e.code === "EADDRINUSE"
+          ? new Error(
+              `${requested} is already in use, possibly by another fork`,
+            )
+          : e,
+      ),
+    );
+    server.listen(port, host, () => {
+      const { port: free } = server.address() as AddressInfo;
+      server.close(() => resolve(`${host}:${free}`));
+    });
+  });
+}
+
+async function startFork(seed: string): Promise<() => void> {
+  const rpcAddr = await forkAddress();
   const logFile = join(work, "fork.log");
   const log = openSync(logFile, "a");
   const child = spawn(
@@ -200,7 +228,7 @@ async function startFork(seed: string): Promise<() => void> {
       "--data-dir",
       join(work, "fork"),
       "--rpc-addr",
-      RPC_ADDR,
+      rpcAddr,
       "--address",
       seed,
     ],
@@ -217,7 +245,7 @@ async function startFork(seed: string): Promise<() => void> {
 
   client = new SuiGrpcClient({
     network: "mainnet",
-    baseUrl: `http://${RPC_ADDR}`,
+    baseUrl: `http://${rpcAddr}`,
   });
   const deadline = Date.now() + 180_000;
   for (;;) {
@@ -225,8 +253,13 @@ async function startFork(seed: string): Promise<() => void> {
       throw new Error(`sui-fork exited with ${exited}, see ${logFile}`);
     try {
       const { response } = await client.forkingService.getStatus({});
+      // A child that lost the address to another process exits at once.
+      await new Promise((r) => setTimeout(r, 2000));
+      if (exited !== null) {
+        throw new Error(`sui-fork exited with ${exited}, see ${logFile}`);
+      }
       console.log(
-        `forked Mainnet at checkpoint ${response.forkedAtCheckpoint}`,
+        `forked Mainnet at checkpoint ${response.forkedAtCheckpoint} on ${rpcAddr}`,
       );
       return stop;
     } catch {
