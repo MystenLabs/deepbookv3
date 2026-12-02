@@ -130,6 +130,7 @@ public struct SupplyReferralMinted has copy, drop {
 // === Public Functions * ADMIN *===
 /// Creates and registers a new margin pool. If a same asset pool already exists, abort.
 /// Sends a `MarginPoolCap` to the pool creator. Returns the created margin pool id.
+#[allow(lint(self_transfer))]
 public fun create_margin_pool<Asset>(
     registry: &mut MarginRegistry,
     config: ProtocolConfig,
@@ -137,10 +138,15 @@ public fun create_margin_pool<Asset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ID {
-    let margin_pool_id = share_new_margin_pool<Asset>(config, clock, ctx);
-    let asset_type = type_name::with_defining_ids<Asset>();
-    registry.register_margin_pool(asset_type, margin_pool_id, maintainer_cap, ctx);
-    emit_margin_pool_created(margin_pool_id, maintainer_cap, asset_type, config, clock);
+    let margin_pool_cap = create_margin_pool_with_cap<Asset>(
+        registry,
+        maintainer_cap,
+        config,
+        clock,
+        ctx,
+    );
+    let margin_pool_id = margin_pool_cap.margin_pool_id();
+    transfer::public_transfer(margin_pool_cap, ctx.sender());
 
     margin_pool_id
 }
@@ -155,15 +161,42 @@ public fun create_margin_pool_with_cap<Asset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): MarginPoolCap {
-    let margin_pool_id = share_new_margin_pool<Asset>(config, clock, ctx);
+    let id = object::new(ctx);
+    let margin_pool_id = id.to_inner();
+    let margin_pool = MarginPool<Asset> {
+        id,
+        vault: balance::zero<Asset>(),
+        state: margin_state::default(clock),
+        config,
+        protocol_fees: protocol_fees::default_protocol_fees(ctx),
+        positions: position_manager::create_position_manager(ctx),
+        allowed_deepbook_pools: vec_set::empty(),
+        rate_limiter: rate_limiter::new(
+            config.rate_limit_capacity(),
+            config.rate_limit_refill_rate_per_ms(),
+            config.rate_limit_enabled(),
+            clock,
+        ),
+        extra_fields: vec_map::empty(),
+    };
+    transfer::share_object(margin_pool);
+
     let asset_type = type_name::with_defining_ids<Asset>();
-    let margin_pool_cap = registry.register_margin_pool_with_cap(
+    let margin_pool_cap = registry.register_margin_pool(
         asset_type,
         margin_pool_id,
         maintainer_cap,
         ctx,
     );
-    emit_margin_pool_created(margin_pool_id, maintainer_cap, asset_type, config, clock);
+
+    let maintainer_cap_id = maintainer_cap.maintainer_cap_id();
+    event::emit(MarginPoolCreated {
+        margin_pool_id,
+        maintainer_cap_id,
+        asset_type,
+        config,
+        timestamp: clock.timestamp_ms(),
+    });
 
     margin_pool_cap
 }
@@ -731,45 +764,4 @@ public fun rate_limit_capacity<Asset>(self: &MarginPool<Asset>): u64 {
 /// Returns the rate limit refill rate per millisecond
 public fun rate_limit_refill_rate_per_ms<Asset>(self: &MarginPool<Asset>): u64 {
     self.rate_limiter.refill_rate_per_ms()
-}
-
-// === Private Functions ===
-fun share_new_margin_pool<Asset>(config: ProtocolConfig, clock: &Clock, ctx: &mut TxContext): ID {
-    let id = object::new(ctx);
-    let margin_pool_id = id.to_inner();
-    let margin_pool = MarginPool<Asset> {
-        id,
-        vault: balance::zero<Asset>(),
-        state: margin_state::default(clock),
-        config,
-        protocol_fees: protocol_fees::default_protocol_fees(ctx),
-        positions: position_manager::create_position_manager(ctx),
-        allowed_deepbook_pools: vec_set::empty(),
-        rate_limiter: rate_limiter::new(
-            config.rate_limit_capacity(),
-            config.rate_limit_refill_rate_per_ms(),
-            config.rate_limit_enabled(),
-            clock,
-        ),
-        extra_fields: vec_map::empty(),
-    };
-    transfer::share_object(margin_pool);
-
-    margin_pool_id
-}
-
-fun emit_margin_pool_created(
-    margin_pool_id: ID,
-    maintainer_cap: &MaintainerCap,
-    asset_type: TypeName,
-    config: ProtocolConfig,
-    clock: &Clock,
-) {
-    event::emit(MarginPoolCreated {
-        margin_pool_id,
-        maintainer_cap_id: maintainer_cap.maintainer_cap_id(),
-        asset_type,
-        config,
-        timestamp: clock.timestamp_ms(),
-    });
 }
