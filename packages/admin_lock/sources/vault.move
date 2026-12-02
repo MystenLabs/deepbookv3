@@ -15,6 +15,8 @@ use sui::{clock::Clock, coin::Coin};
 const EWrongVault: u64 = 1;
 
 // === Constants ===
+macro fun role(): u8 { admin_lock::vault_role!() }
+
 // Counter kind for a vault's trader list. Kinds are unique across the package.
 macro fun trader_kind(): u8 { 40 }
 
@@ -39,9 +41,8 @@ public fun deposit<T>(
     vault: &mut LiquidationVault,
     coin: Coin<T>,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::vault_role!());
+    lock.instant(proposer_cap, role!(), b"deposit", option::some(object::id(vault)));
     vault.deposit(lock.liquidation_admin_cap(), coin);
-    lock.emit_instant(admin_lock::vault_role!(), b"deposit", option::some(object::id(vault)));
 }
 
 /// Creates an empty vault, shared by the vault package. It does nothing until
@@ -51,9 +52,8 @@ public fun create_liquidation_vault(
     proposer_cap: &ProposerCap,
     ctx: &mut TxContext,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::vault_role!());
+    lock.instant(proposer_cap, role!(), b"create_liquidation_vault", option::none());
     liquidation_vault::create_liquidation_vault(lock.liquidation_admin_cap(), ctx);
-    lock.emit_instant(admin_lock::vault_role!(), b"create_liquidation_vault", option::none());
 }
 
 public fun deauthorize_trader(
@@ -62,11 +62,10 @@ public fun deauthorize_trader(
     vault: &mut LiquidationVault,
     trader: address,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::vault_role!());
-    vault.deauthorize_trader(lock.liquidation_admin_cap(), trader);
     let vault_id = object::id(vault);
+    lock.instant(proposer_cap, role!(), b"deauthorize_trader", option::some(vault_id));
+    vault.deauthorize_trader(lock.liquidation_admin_cap(), trader);
     lock.bump(trader_key(vault_id, trader));
-    lock.emit_instant(admin_lock::vault_role!(), b"deauthorize_trader", option::some(vault_id));
 }
 
 // === 48h Functions ===
@@ -80,7 +79,7 @@ public fun propose_withdraw<T>(
 ): u64 {
     lock.propose(
         proposer_cap,
-        admin_lock::vault_role!(),
+        role!(),
         vector[],
         Withdraw<T> { vault_id: object::id(vault), amount, recipient },
         clock,
@@ -112,7 +111,7 @@ public fun propose_authorize_trader(
     let vault_id = object::id(vault);
     lock.propose(
         proposer_cap,
-        admin_lock::vault_role!(),
+        role!(),
         vector[trader_key(vault_id, trader)],
         AuthorizeTrader { vault_id, trader },
         clock,

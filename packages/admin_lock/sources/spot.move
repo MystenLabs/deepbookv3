@@ -24,6 +24,8 @@ const ENotLarger: u64 = 5;
 const EWrongPool: u64 = 6;
 
 // === Constants ===
+macro fun role(): u8 { admin_lock::spot_role!() }
+
 // Counter kinds for spot settings. Kinds are unique across the package.
 macro fun app_kind(): u8 { 10 }
 
@@ -71,10 +73,9 @@ public fun revoke_pause_cap(
     pause_cap_id: ID,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"revoke_pause_cap", option::some(pause_cap_id));
     registry.revoke_pause_cap(lock.deepbook_admin_cap(), pause_cap_id);
     lock.remove_core_pause_cap(pause_cap_id, clock);
-    lock.emit_instant(admin_lock::spot_role!(), b"revoke_pause_cap", option::some(pause_cap_id));
 }
 
 public fun deauthorize_app<App: drop>(
@@ -82,10 +83,9 @@ public fun deauthorize_app<App: drop>(
     proposer_cap: &ProposerCap,
     registry: &mut Registry,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"deauthorize_app", option::none());
     registry.deauthorize_app<App>(lock.deepbook_admin_cap());
     lock.bump(admin_lock::type_key<App>(app_kind!()));
-    lock.emit_instant(admin_lock::spot_role!(), b"deauthorize_app", option::none());
 }
 
 /// Lowers a pool's tick size. Raising it is `propose_raise_tick_size`.
@@ -96,13 +96,12 @@ public fun lower_tick_size<BaseAsset, QuoteAsset>(
     tick_size: u64,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    let pool_id = object::id(pool);
+    lock.instant(proposer_cap, role!(), b"lower_tick_size", option::some(pool_id));
     let (current_tick_size, _, _) = pool.pool_book_params();
     assert!(tick_size < current_tick_size, ENotSmaller);
     pool.adjust_tick_size_admin(tick_size, lock.deepbook_admin_cap(), clock);
-    let pool_id = object::id(pool);
     lock.bump(admin_lock::object_key(tick_size_kind!(), pool_id));
-    lock.emit_instant(admin_lock::spot_role!(), b"lower_tick_size", option::some(pool_id));
 }
 
 /// Lowers a pool's lot size, minimum size or both, never below the 1,000
@@ -116,7 +115,8 @@ public fun lower_lot_size<BaseAsset, QuoteAsset>(
     min_size: u64,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    let pool_id = object::id(pool);
+    lock.instant(proposer_cap, role!(), b"lower_lot_size", option::some(pool_id));
     let (_, current_lot_size, current_min_size) = pool.pool_book_params();
     assert!(
         lot_size <= current_lot_size && min_size <= current_min_size
@@ -125,9 +125,7 @@ public fun lower_lot_size<BaseAsset, QuoteAsset>(
     );
     assert!(lot_size >= min_lot_size!(), ELotSizeTooSmall);
     pool.adjust_min_lot_size_admin(lot_size, min_size, lock.deepbook_admin_cap(), clock);
-    let pool_id = object::id(pool);
     lock.bump(admin_lock::object_key(lot_size_kind!(), pool_id));
-    lock.emit_instant(admin_lock::spot_role!(), b"lower_lot_size", option::some(pool_id));
 }
 
 public fun unregister_pool<BaseAsset, QuoteAsset>(
@@ -136,9 +134,8 @@ public fun unregister_pool<BaseAsset, QuoteAsset>(
     pool: &mut Pool<BaseAsset, QuoteAsset>,
     registry: &mut Registry,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"unregister_pool", option::some(object::id(pool)));
     pool.unregister_pool_admin(registry, lock.deepbook_admin_cap());
-    lock.emit_instant(admin_lock::spot_role!(), b"unregister_pool", option::some(object::id(pool)));
 }
 
 /// Creates a pool that isn't whitelisted. A whitelisted pool is
@@ -153,7 +150,7 @@ public fun create_pool<BaseAsset, QuoteAsset>(
     stable_pool: bool,
     ctx: &mut TxContext,
 ): ID {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.assert_proposer(proposer_cap, role!());
     let pool_id = pool::create_pool_admin<BaseAsset, QuoteAsset>(
         registry,
         tick_size,
@@ -164,7 +161,7 @@ public fun create_pool<BaseAsset, QuoteAsset>(
         lock.deepbook_admin_cap(),
         ctx,
     );
-    lock.emit_instant(admin_lock::spot_role!(), b"create_pool", option::some(pool_id));
+    lock.emit_instant(role!(), b"create_pool", option::some(pool_id));
     pool_id
 }
 
@@ -173,9 +170,8 @@ public fun add_stablecoin<StableCoin>(
     proposer_cap: &ProposerCap,
     registry: &mut Registry,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"add_stablecoin", option::none());
     registry.add_stablecoin<StableCoin>(lock.deepbook_admin_cap());
-    lock.emit_instant(admin_lock::spot_role!(), b"add_stablecoin", option::none());
 }
 
 public fun remove_stablecoin<StableCoin>(
@@ -183,9 +179,8 @@ public fun remove_stablecoin<StableCoin>(
     proposer_cap: &ProposerCap,
     registry: &mut Registry,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"remove_stablecoin", option::none());
     registry.remove_stablecoin<StableCoin>(lock.deepbook_admin_cap());
-    lock.emit_instant(admin_lock::spot_role!(), b"remove_stablecoin", option::none());
 }
 
 public fun enable_ewma_state<BaseAsset, QuoteAsset>(
@@ -196,13 +191,8 @@ public fun enable_ewma_state<BaseAsset, QuoteAsset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"enable_ewma_state", option::some(object::id(pool)));
     pool.enable_ewma_state(lock.deepbook_admin_cap(), enable, clock, ctx);
-    lock.emit_instant(
-        admin_lock::spot_role!(),
-        b"enable_ewma_state",
-        option::some(object::id(pool)),
-    );
 }
 
 public fun set_ewma_params<BaseAsset, QuoteAsset>(
@@ -215,7 +205,7 @@ public fun set_ewma_params<BaseAsset, QuoteAsset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"set_ewma_params", option::some(object::id(pool)));
     pool.set_ewma_params(
         lock.deepbook_admin_cap(),
         alpha,
@@ -224,7 +214,6 @@ public fun set_ewma_params<BaseAsset, QuoteAsset>(
         clock,
         ctx,
     );
-    lock.emit_instant(admin_lock::spot_role!(), b"set_ewma_params", option::some(object::id(pool)));
 }
 
 public fun set_treasury_address(
@@ -233,9 +222,8 @@ public fun set_treasury_address(
     registry: &mut Registry,
     treasury_address: address,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"set_treasury_address", option::none());
     registry.set_treasury_address(treasury_address, lock.deepbook_admin_cap());
-    lock.emit_instant(admin_lock::spot_role!(), b"set_treasury_address", option::none());
 }
 
 public fun init_balance_manager_map(
@@ -244,9 +232,8 @@ public fun init_balance_manager_map(
     registry: &mut Registry,
     ctx: &mut TxContext,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::spot_role!());
+    lock.instant(proposer_cap, role!(), b"init_balance_manager_map", option::none());
     registry.init_balance_manager_map(lock.deepbook_admin_cap(), ctx);
-    lock.emit_instant(admin_lock::spot_role!(), b"init_balance_manager_map", option::none());
 }
 
 // === 48h Functions ===
@@ -272,7 +259,7 @@ public fun propose_enable_version(
     );
     lock.propose_with_ready(
         proposer_cap,
-        admin_lock::spot_role!(),
+        role!(),
         vector[admin_lock::version_key(admin_lock::core_package!(), version)],
         EnableVersion { version },
         ready_ms,
@@ -315,7 +302,7 @@ public fun propose_authorize_app<App: drop>(
 ): u64 {
     lock.propose(
         proposer_cap,
-        admin_lock::spot_role!(),
+        role!(),
         vector[admin_lock::type_key<App>(app_kind!())],
         AuthorizeApp<App> {},
         clock,
@@ -344,7 +331,7 @@ public fun propose_create_whitelisted_pool<BaseAsset, QuoteAsset>(
 ): u64 {
     lock.propose(
         proposer_cap,
-        admin_lock::spot_role!(),
+        role!(),
         vector[],
         CreateWhitelistedPool<BaseAsset, QuoteAsset> { tick_size, lot_size, min_size, stable_pool },
         clock,
@@ -380,13 +367,7 @@ public fun propose_mint_pause_cap(
     recipient: address,
     clock: &Clock,
 ): u64 {
-    lock.propose(
-        proposer_cap,
-        admin_lock::spot_role!(),
-        vector[],
-        MintPauseCap { recipient },
-        clock,
-    )
+    lock.propose(proposer_cap, role!(), vector[], MintPauseCap { recipient }, clock)
 }
 
 public fun execute_mint_pause_cap(
@@ -415,7 +396,7 @@ public fun propose_raise_tick_size<BaseAsset, QuoteAsset>(
     let pool_id = object::id(pool);
     lock.propose(
         proposer_cap,
-        admin_lock::spot_role!(),
+        role!(),
         vector[admin_lock::object_key(tick_size_kind!(), pool_id)],
         RaiseTickSize<BaseAsset, QuoteAsset> { pool_id, tick_size },
         clock,
@@ -453,7 +434,7 @@ public fun propose_raise_min_size<BaseAsset, QuoteAsset>(
     let pool_id = object::id(pool);
     lock.propose(
         proposer_cap,
-        admin_lock::spot_role!(),
+        role!(),
         vector[admin_lock::object_key(lot_size_kind!(), pool_id)],
         RaiseMinSize<BaseAsset, QuoteAsset> { pool_id, lot_size, min_size },
         clock,
