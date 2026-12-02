@@ -135,6 +135,10 @@ impl PythProxy {
                     "Pyth WebSocket feed {id} is not in PYTH_PRO_ALLOWED_FEED_IDS"
                 );
             }
+            anyhow::ensure!(
+                stream.per_ip_cap != Some(0),
+                "Pyth WebSocket per-IP cap must be positive (unset it to disable)"
+            );
         }
         let stream = config.stream.map(super::stream::Hub::new);
         let stream_key = api_key

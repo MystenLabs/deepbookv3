@@ -176,6 +176,7 @@ async fn main() -> Result<(), anyhow::Error> {
     let stream = pyth_stream_config(
         &std::env::var("PYTH_WS_ALLOWED_ORIGINS").unwrap_or_default(),
         &std::env::var("PYTH_WS_FEED_IDS").unwrap_or_default(),
+        &std::env::var("PYTH_WS_PER_IP_CAP").unwrap_or_default(),
     )?;
     let pyth_pro_config = PythProConfig {
         stream,
@@ -215,12 +216,14 @@ async fn main() -> Result<(), anyhow::Error> {
     Ok(())
 }
 
-/// Parses the relay configuration from the two environment values. No origins
-/// means the relay is disabled, and a disabled relay ignores the feed list
-/// entirely so a stray `PYTH_WS_FEED_IDS` value cannot block server startup.
+/// Parses the relay configuration from its environment values. No origins
+/// means the relay is disabled, and a disabled relay ignores the other values
+/// entirely so a stray `PYTH_WS_FEED_IDS` or `PYTH_WS_PER_IP_CAP` value
+/// cannot block server startup.
 fn pyth_stream_config(
     origins: &str,
     feed_ids: &str,
+    per_ip_cap: &str,
 ) -> Result<Option<deepbook_server::pyth::PythStreamConfig>, anyhow::Error> {
     let allowed_origins: Vec<String> = origins
         .split(',')
@@ -237,9 +240,14 @@ fn pyth_stream_config(
         .filter(|s| !s.is_empty())
         .map(str::parse::<u32>)
         .collect::<Result<Vec<_>, _>>()?;
+    let per_ip_cap = match per_ip_cap.trim() {
+        "" => None,
+        cap => Some(cap.parse::<usize>()?),
+    };
     Ok(Some(deepbook_server::pyth::PythStreamConfig {
         allowed_origins,
         feed_ids,
+        per_ip_cap,
     }))
 }
 
@@ -250,14 +258,20 @@ mod tests {
 
     #[test]
     fn disabled_relay_ignores_malformed_feed_ids() {
-        assert!(super::pyth_stream_config("", "not-a-number")
+        assert!(super::pyth_stream_config("", "not-a-number", "junk")
             .unwrap()
             .is_none());
-        assert!(super::pyth_stream_config("https://app.example", "not-a-number").is_err());
-        let config = super::pyth_stream_config("https://app.example", "1, 11")
+        assert!(super::pyth_stream_config("https://app.example", "not-a-number", "").is_err());
+        assert!(super::pyth_stream_config("https://app.example", "1", "junk").is_err());
+        let config = super::pyth_stream_config("https://app.example", "1, 11", " 20 ")
             .unwrap()
             .unwrap();
         assert_eq!(config.feed_ids, vec![1, 11]);
+        assert_eq!(config.per_ip_cap, Some(20));
+        let config = super::pyth_stream_config("https://app.example", "1", "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.per_ip_cap, None);
     }
 
     #[test]

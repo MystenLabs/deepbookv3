@@ -49,6 +49,12 @@ const ENDPOINTS: [&str; 3] = [
 #[derive(Clone, Debug)]
 pub struct PythStreamConfig {
     pub allowed_origins: Vec<String>,
+    /// At most this many concurrent sockets per client address. Requires the
+    /// GCP load balancer in front, which appends the client IP and its own IP
+    /// as the final two `X-Forwarded-For` entries; with a cap set, requests
+    /// without that trusted pair are rejected. Unset means no per-client cap
+    /// (local development, no trusted proxy).
+    pub per_ip_cap: Option<usize>,
     /// Feeds relayed over the socket. Kept a subset of the HTTP allowlist so a
     /// missed expiry frame stays recoverable through the historical route.
     pub feed_ids: Vec<u32>,
@@ -82,6 +88,7 @@ struct Feed {
 struct Inner {
     feeds: HashMap<u32, Feed>,
     connections: usize,
+    per_ip: HashMap<std::net::IpAddr, usize>,
 }
 
 #[derive(Clone)]
@@ -174,6 +181,7 @@ impl Hub {
                     })
                     .collect(),
                 connections: 0,
+                per_ip: HashMap::new(),
             })),
             events,
             config,
@@ -422,6 +430,7 @@ fn status(id: u32, feed: &Feed) -> Value {
 struct Permit {
     hub: Hub,
     feeds: HashSet<u32>,
+    ip: Option<std::net::IpAddr>,
 }
 impl Drop for Permit {
     fn drop(&mut self) {
@@ -433,13 +442,41 @@ impl Drop for Permit {
                 .with_label_values(&[&id.to_string()])
                 .dec();
         }
-        self.hub.inner.lock().unwrap().connections -= 1;
+        let mut inner = self.hub.inner.lock().unwrap();
+        inner.connections -= 1;
+        if let Some(ip) = self.ip {
+            if let Some(count) = inner.per_ip.get_mut(&ip) {
+                *count -= 1;
+                if *count == 0 {
+                    inner.per_ip.remove(&ip);
+                }
+            }
+        }
     }
 }
 
+/// Extracts the verified client address from `X-Forwarded-For`. The GCP load
+/// balancer appends the client IP and its own IP as the final two entries, so
+/// the second-from-last entry is trustworthy and everything before it is
+/// client-supplied noise. Returns `None` when the trusted pair is absent.
+fn forwarded_client_ip(headers: &HeaderMap) -> Option<std::net::IpAddr> {
+    let entries: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .collect();
+    entries[..entries.len().checked_sub(1)?]
+        .last()?
+        .parse()
+        .ok()
+}
+
 /// Handler for `GET /pyth/ws`: rejects a disabled stream (503), a missing or
-/// foreign origin (403), and a full replica (429), then upgrades the socket
-/// and hands it to [`browser`] with its connection permit.
+/// foreign origin or an unverifiable client address (403), and a full replica
+/// or client (429), then upgrades the socket and hands it to [`browser`] with
+/// its connection permit.
 pub(super) async fn upgrade(
     State(proxy): State<super::PythProxy>,
     headers: HeaderMap,
@@ -457,10 +494,26 @@ pub(super) async fn upgrade(
     }) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // With a cap configured every request must arrive through the load
+    // balancer; one without its trusted header pair did not.
+    let per_client = match hub.config.per_ip_cap {
+        None => None,
+        Some(cap) => match forwarded_client_ip(&headers) {
+            Some(ip) => Some((cap, ip)),
+            None => return StatusCode::FORBIDDEN.into_response(),
+        },
+    };
     {
         let mut inner = hub.inner.lock().unwrap();
         if inner.connections >= MAX_CONNECTIONS {
             return StatusCode::TOO_MANY_REQUESTS.into_response();
+        }
+        if let Some((cap, ip)) = per_client {
+            let count = inner.per_ip.get(&ip).copied().unwrap_or(0);
+            if count >= cap {
+                return StatusCode::TOO_MANY_REQUESTS.into_response();
+            }
+            inner.per_ip.insert(ip, count + 1);
         }
         inner.connections += 1;
     }
@@ -468,6 +521,7 @@ pub(super) async fn upgrade(
     let permit = Permit {
         hub: hub.clone(),
         feeds: HashSet::new(),
+        ip: per_client.map(|(_, ip)| ip),
     };
     ws.max_message_size(4096)
         .max_frame_size(4096)
@@ -574,7 +628,8 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
         tokio::select! {
             _ = hub.shutdown.cancelled() => break,
             // Close clients that hold no subscriptions when the deadline fires;
-            // emptying the subscriptions re-arms it below.
+            // only the transition to empty re-arms it below, so repeated
+            // commands cannot keep an unsubscribed socket alive.
             _ = &mut deadline, if !subscribed => break,
             // Heartbeat: a client missing two consecutive pongs is gone.
             _ = ping.tick() => {
@@ -633,8 +688,9 @@ async fn browser(mut socket: WebSocket, hub: Hub, mut permit: Permit) {
                         continue;
                     };
                     let values = apply_command(command, &hub, subscriptions, &mut revisions);
+                    let was_subscribed = subscribed;
                     subscribed = !subscriptions.is_empty();
-                    if !subscribed {
+                    if was_subscribed && !subscribed {
                         deadline.as_mut().reset(Instant::now() + SUBSCRIBE_DEADLINE);
                     }
                     for value in values {

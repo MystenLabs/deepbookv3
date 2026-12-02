@@ -6,6 +6,7 @@ fn hub() -> Hub {
     Hub::new(PythStreamConfig {
         allowed_origins: vec!["https://app.example".into()],
         feed_ids: vec![1, 11],
+        per_ip_cap: None,
     })
 }
 fn frame(timestamp: u64, price: Value) -> Value {
@@ -237,6 +238,134 @@ async fn emptied_subscriptions_rearm_the_subscribe_deadline() {
 }
 
 #[tokio::test]
+async fn repeated_empty_commands_do_not_extend_the_subscribe_deadline() {
+    let (url, task) = server(hub()).await;
+    let mut request = url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("Origin", "https://app.example".parse().unwrap());
+    let (socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let (mut sink, mut stream) = socket.split();
+    // Ten empty commands per second stay under the command rate limit; only
+    // the deadline can close this never-subscribed socket.
+    let sender = tokio::spawn(async move {
+        loop {
+            let command = json!({"type":"unsubscribe", "feed_ids":[]});
+            if sink
+                .send(UpstreamMessage::Text(command.to_string().into()))
+                .await
+                .is_err()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    timeout(Duration::from_secs(2), async {
+        loop {
+            match stream.next().await {
+                Some(Ok(UpstreamMessage::Close(_))) | Some(Err(_)) | None => break,
+                Some(Ok(_)) => {} // unsubscribed acks
+            }
+        }
+    })
+    .await
+    .unwrap();
+    sender.abort();
+    task.abort();
+}
+
+#[test]
+fn forwarded_client_ip_reads_second_from_last() {
+    let parse = |values: &[&str]| {
+        let mut headers = HeaderMap::new();
+        for value in values {
+            headers.append("x-forwarded-for", value.parse().unwrap());
+        }
+        forwarded_client_ip(&headers)
+    };
+    // No header, and a single entry without the load balancer's pair.
+    assert_eq!(parse(&[]), None);
+    assert_eq!(parse(&["1.2.3.4"]), None);
+    // Client-supplied prefixes are ignored; the second-from-last entry wins.
+    assert_eq!(
+        parse(&["spoofed, 9.9.9.9, 1.2.3.4, 10.0.0.1"]).unwrap(),
+        "1.2.3.4".parse::<std::net::IpAddr>().unwrap()
+    );
+    // Entries flatten across repeated header lines in order.
+    assert_eq!(
+        parse(&["spoofed", "2.2.2.2, 10.0.0.1"]).unwrap(),
+        "2.2.2.2".parse::<std::net::IpAddr>().unwrap()
+    );
+    // An unparseable client entry yields nothing rather than a guess.
+    assert_eq!(parse(&["junk, 10.0.0.1"]), None);
+}
+
+#[tokio::test]
+async fn per_ip_cap_limits_concurrent_sockets_per_client() {
+    let hub = Hub::new(PythStreamConfig {
+        allowed_origins: vec!["https://app.example".into()],
+        feed_ids: vec![1, 11],
+        per_ip_cap: Some(1),
+    });
+    let (url, task) = server(hub.clone()).await;
+    let request = |forwarded: Option<&str>| {
+        let mut request = url.clone().into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("Origin", "https://app.example".parse().unwrap());
+        if let Some(forwarded) = forwarded {
+            request
+                .headers_mut()
+                .insert("x-forwarded-for", forwarded.parse().unwrap());
+        }
+        request
+    };
+    let reject = |request| async {
+        let error = tokio_tungstenite::connect_async(request).await.unwrap_err();
+        let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
+            panic!("expected HTTP rejection")
+        };
+        response.status()
+    };
+    // Without the load balancer's trusted pair the request is rejected.
+    assert_eq!(reject(request(None)).await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        reject(request(Some("1.2.3.4"))).await,
+        StatusCode::FORBIDDEN
+    );
+    // First socket for 1.2.3.4; the same client is then at the cap even with
+    // a different spoofed prefix, while another client still fits.
+    let socket = tokio_tungstenite::connect_async(request(Some("a, 1.2.3.4, 10.0.0.1")))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(
+        reject(request(Some("b, 1.2.3.4, 10.0.0.1"))).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    let other = tokio_tungstenite::connect_async(request(Some("1.2.3.4, 9.9.9.9, 10.0.0.1")))
+        .await
+        .unwrap()
+        .0;
+    // Disconnecting releases the slot for that client.
+    drop(socket);
+    timeout(Duration::from_secs(2), async {
+        while hub.metrics.clients.get() != 1 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let _socket = tokio_tungstenite::connect_async(request(Some("c, 1.2.3.4, 10.0.0.1")))
+        .await
+        .unwrap()
+        .0;
+    drop(other);
+    task.abort();
+}
+
+#[tokio::test]
 async fn redundant_upstream_delivers_after_one_connection_closes() {
     async fn source() -> (
         String,
@@ -363,6 +492,7 @@ fn rejects_bad_origins() {
             stream: Some(PythStreamConfig {
                 allowed_origins: vec![origin.into()],
                 feed_ids: vec![1],
+                per_ip_cap: None,
             }),
             ..Default::default()
         };
@@ -386,6 +516,7 @@ fn stream_feeds_must_be_a_nonempty_subset_of_the_http_allowlist() {
                 stream: Some(PythStreamConfig {
                     allowed_origins: vec!["https://app.example".into()],
                     feed_ids: stream_ids,
+                    per_ip_cap: None,
                 }),
                 ..Default::default()
             },
