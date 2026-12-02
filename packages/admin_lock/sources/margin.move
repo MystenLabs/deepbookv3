@@ -38,6 +38,8 @@ const EConfigExists: u64 = 13;
 const ENoConfig: u64 = 14;
 
 // === Constants ===
+macro fun role(): u8 { admin_lock::margin_role!() }
+
 // Counter kinds for margin settings. Kinds are unique across the package.
 macro fun pair_risk_kind(): u8 { 20 }
 
@@ -149,10 +151,9 @@ public fun revoke_pause_cap(
     pause_cap_id: ID,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    lock.instant(proposer_cap, role!(), b"revoke_pause_cap", option::some(pause_cap_id));
     registry.revoke_pause_cap(lock.margin_admin_cap(), clock, pause_cap_id);
     lock.remove_margin_pause_cap(pause_cap_id, clock);
-    lock.emit_instant(admin_lock::margin_role!(), b"revoke_pause_cap", option::some(pause_cap_id));
 }
 
 /// Puts a pair in reduce-only mode. Works during a margin or spot pause, and
@@ -164,11 +165,10 @@ public fun disable_deepbook_pool<BaseAsset, QuoteAsset>(
     pool: &Pool<BaseAsset, QuoteAsset>,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
-    registry.disable_deepbook_pool_ungated(lock.margin_admin_cap(), pool, clock);
     let pool_id = object::id(pool);
+    lock.instant(proposer_cap, role!(), b"disable_deepbook_pool", option::some(pool_id));
+    registry.disable_deepbook_pool_ungated(lock.margin_admin_cap(), pool, clock);
     lock.bump(admin_lock::object_key(pair_on_kind!(), pool_id));
-    lock.emit_instant(admin_lock::margin_role!(), b"disable_deepbook_pool", option::some(pool_id));
 }
 
 /// Stops new borrows from `margin_pool` for a registered pair. Works during
@@ -182,21 +182,21 @@ public fun disable_deepbook_pool_for_loan<Asset>(
     deepbook_pool_id: ID,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    let margin_pool_id = margin_pool.id();
+    lock.instant(
+        proposer_cap,
+        role!(),
+        b"disable_deepbook_pool_for_loan",
+        option::some(margin_pool_id),
+    );
     let (registered, _) = registry.pair_state(deepbook_pool_id);
     assert!(registered, EPairNotRegistered);
-    let margin_pool_id = margin_pool.id();
     margin_pool.disable_deepbook_pool_for_loan_ungated(
         lock.margin_pool_cap(margin_pool_id),
         deepbook_pool_id,
         clock,
     );
     lock.bump(admin_lock::pair_key(lending_kind!(), margin_pool_id, deepbook_pool_id));
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"disable_deepbook_pool_for_loan",
-        option::some(margin_pool_id),
-    );
 }
 
 /// Mints a `MaintainerCap` that stays inside the lock. Returns its id.
@@ -207,15 +207,11 @@ public fun mint_maintainer_cap(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ID {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    lock.assert_proposer(proposer_cap, role!());
     let maintainer_cap = registry.mint_maintainer_cap(lock.margin_admin_cap(), clock, ctx);
     let maintainer_cap_id = object::id(&maintainer_cap);
     lock.add_maintainer_cap(maintainer_cap);
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"mint_maintainer_cap",
-        option::some(maintainer_cap_id),
-    );
+    lock.emit_instant(role!(), b"mint_maintainer_cap", option::some(maintainer_cap_id));
     maintainer_cap_id
 }
 
@@ -226,14 +222,9 @@ public fun revoke_maintainer_cap(
     maintainer_cap_id: ID,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    lock.instant(proposer_cap, role!(), b"revoke_maintainer_cap", option::some(maintainer_cap_id));
     registry.revoke_maintainer_cap(lock.margin_admin_cap(), maintainer_cap_id, clock);
     lock.forget_maintainer_cap(maintainer_cap_id);
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"revoke_maintainer_cap",
-        option::some(maintainer_cap_id),
-    );
 }
 
 /// Creates a margin pool with a `MaintainerCap` held here and keeps the new
@@ -249,7 +240,7 @@ public fun create_margin_pool<Asset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ID {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    lock.assert_proposer(proposer_cap, role!());
     let margin_pool_cap = margin_pool::create_margin_pool_with_cap<Asset>(
         registry,
         lock.maintainer_cap(maintainer_cap_id),
@@ -259,11 +250,7 @@ public fun create_margin_pool<Asset>(
     );
     let margin_pool_id = margin_pool_cap.margin_pool_id();
     lock.add_margin_pool_cap(margin_pool_cap);
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"create_margin_pool",
-        option::some(margin_pool_id),
-    );
+    lock.emit_instant(role!(), b"create_margin_pool", option::some(margin_pool_id));
     margin_pool_id
 }
 
@@ -282,7 +269,8 @@ public fun register_deepbook_pool<BaseAsset, QuoteAsset>(
     pool_liquidation_reward: u64,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    let pool_id = object::id(pool);
+    lock.instant(proposer_cap, role!(), b"register_deepbook_pool", option::some(pool_id));
     let pool_config = registry.new_pool_config<BaseAsset, QuoteAsset>(
         min_withdraw_risk_ratio,
         min_borrow_risk_ratio,
@@ -292,9 +280,7 @@ public fun register_deepbook_pool<BaseAsset, QuoteAsset>(
         pool_liquidation_reward,
     );
     registry.register_deepbook_pool(lock.margin_admin_cap(), pool, pool_config, clock);
-    let pool_id = object::id(pool);
     lock.bump(admin_lock::object_key(pair_risk_kind!(), pool_id));
-    lock.emit_instant(admin_lock::margin_role!(), b"register_deepbook_pool", option::some(pool_id));
 }
 
 /// Supplies a permanent seed of at least `min_seed_shares` into a margin
@@ -309,7 +295,7 @@ public fun seed_margin_pool<Asset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    lock.assert_proposer(proposer_cap, role!());
     seed(lock, margin_pool, registry, coin, clock, ctx);
 }
 
@@ -335,15 +321,10 @@ public fun admin_inject_capital<Asset>(
     coin: Coin<Asset>,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
     let margin_pool_id = margin_pool.id();
+    lock.instant(proposer_cap, role!(), b"admin_inject_capital", option::some(margin_pool_id));
     assert!(lock.is_seeded(margin_pool_id), ENotSeeded);
     margin_pool.admin_inject_capital(lock.margin_admin_cap(), coin, clock);
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"admin_inject_capital",
-        option::some(margin_pool_id),
-    );
 }
 
 public fun withdraw_protocol_fees<Asset>(
@@ -354,13 +335,8 @@ public fun withdraw_protocol_fees<Asset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Coin<Asset> {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    lock.instant(proposer_cap, role!(), b"withdraw_protocol_fees", option::some(margin_pool.id()));
     let fees = margin_pool.withdraw_protocol_fees(registry, lock.margin_admin_cap(), clock, ctx);
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"withdraw_protocol_fees",
-        option::some(margin_pool.id()),
-    );
     fees
 }
 
@@ -371,16 +347,16 @@ public fun admin_withdraw_default_referral_fees<Asset>(
     registry: &MarginRegistry,
     ctx: &mut TxContext,
 ): Coin<Asset> {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
+    lock.instant(
+        proposer_cap,
+        role!(),
+        b"admin_withdraw_default_referral_fees",
+        option::some(margin_pool.id()),
+    );
     let fees = margin_pool.admin_withdraw_default_referral_fees(
         registry,
         lock.margin_admin_cap(),
         ctx,
-    );
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"admin_withdraw_default_referral_fees",
-        option::some(margin_pool.id()),
     );
     fees
 }
@@ -393,18 +369,13 @@ public fun withdraw_maintainer_fees<Asset>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): Coin<Asset> {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
     let margin_pool_id = margin_pool.id();
+    lock.instant(proposer_cap, role!(), b"withdraw_maintainer_fees", option::some(margin_pool_id));
     let fees = margin_pool.withdraw_maintainer_fees(
         registry,
         lock.margin_pool_cap(margin_pool_id),
         clock,
         ctx,
-    );
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"withdraw_maintainer_fees",
-        option::some(margin_pool_id),
     );
     fees
 }
@@ -418,16 +389,11 @@ public fun tighten_price_tolerance<BaseAsset, QuoteAsset>(
     tolerance: u64,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
     let pool_id = object::id(pool);
+    lock.instant(proposer_cap, role!(), b"tighten_price_tolerance", option::some(pool_id));
     assert!(tolerance < registry.price_tolerance(pool_id), ENotTighter);
     registry.set_price_tolerance(lock.margin_admin_cap(), pool, tolerance, clock);
     lock.bump(admin_lock::object_key(price_tolerance_kind!(), pool_id));
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"tighten_price_tolerance",
-        option::some(pool_id),
-    );
 }
 
 /// Lowers a pair's max price age. Raising it is 48h.
@@ -439,12 +405,11 @@ public fun tighten_max_price_age<BaseAsset, QuoteAsset>(
     max_age_ms: u64,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
     let pool_id = object::id(pool);
+    lock.instant(proposer_cap, role!(), b"tighten_max_price_age", option::some(pool_id));
     assert!(max_age_ms < registry.max_price_age_ms(pool_id), ENotTighter);
     registry.set_max_price_age(lock.margin_admin_cap(), pool, max_age_ms, clock);
     lock.bump(admin_lock::object_key(max_price_age_kind!(), pool_id));
-    lock.emit_instant(admin_lock::margin_role!(), b"tighten_max_price_age", option::some(pool_id));
 }
 
 /// Lowers a pair's max order TTL. Raising it is 48h.
@@ -456,12 +421,11 @@ public fun tighten_max_order_ttl<BaseAsset, QuoteAsset>(
     max_order_ttl_ms: u64,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
     let pool_id = object::id(pool);
+    lock.instant(proposer_cap, role!(), b"tighten_max_order_ttl", option::some(pool_id));
     assert!(max_order_ttl_ms < registry.max_order_ttl_ms(pool_id), ENotTighter);
     registry.set_max_order_ttl(lock.margin_admin_cap(), pool, max_order_ttl_ms, clock);
     lock.bump(admin_lock::object_key(max_order_ttl_kind!(), pool_id));
-    lock.emit_instant(admin_lock::margin_role!(), b"tighten_max_order_ttl", option::some(pool_id));
 }
 
 /// Raises the risk ratio opening orders must keep. Lowering it is 48h.
@@ -473,16 +437,11 @@ public fun tighten_min_open_risk_ratio<BaseAsset, QuoteAsset>(
     min_open_risk_ratio: u64,
     clock: &Clock,
 ) {
-    lock.assert_proposer(proposer_cap, admin_lock::margin_role!());
     let pool_id = object::id(pool);
+    lock.instant(proposer_cap, role!(), b"tighten_min_open_risk_ratio", option::some(pool_id));
     assert!(min_open_risk_ratio > registry.min_open_risk_ratio_ungated(pool_id), ENotTighter);
     registry.set_min_open_risk_ratio(lock.margin_admin_cap(), pool, min_open_risk_ratio, clock);
     lock.bump(admin_lock::object_key(min_open_kind!(), pool_id));
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"tighten_min_open_risk_ratio",
-        option::some(pool_id),
-    );
 }
 
 // === 48h Functions ===
@@ -507,7 +466,7 @@ public fun propose_enable_version(
     );
     lock.propose_with_ready(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::version_key(admin_lock::margin_package!(), version)],
         EnableVersion { version },
         ready_ms,
@@ -556,7 +515,7 @@ public fun propose_enable_deepbook_pool<BaseAsset, QuoteAsset>(
     let action = EnableDeepbookPool<BaseAsset, QuoteAsset> { pool_id };
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[
             admin_lock::object_key(pair_risk_kind!(), pool_id),
             admin_lock::object_key(pair_on_kind!(), pool_id),
@@ -598,7 +557,7 @@ public fun propose_enable_deepbook_pool_for_loan<Asset>(
     assert!(lock.is_seeded(margin_pool_id), ENotSeeded);
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[
             admin_lock::object_key(pair_risk_kind!(), deepbook_pool_id),
             admin_lock::pair_key(lending_kind!(), margin_pool_id, deepbook_pool_id),
@@ -640,7 +599,7 @@ public fun propose_add_pyth_config(
     assert!(!registry.has_config<PythConfig>(), EConfigExists);
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::type_key<PythConfig>(oracle_config_kind!())],
         AddPythConfig { setups, max_age_secs },
         clock,
@@ -667,7 +626,7 @@ public fun propose_remove_pyth_config(
     assert!(registry.has_config<PythConfig>(), ENoConfig);
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::type_key<PythConfig>(oracle_config_kind!())],
         RemovePythConfig {},
         clock,
@@ -696,7 +655,7 @@ public fun propose_replace_pyth_config(
     assert!(registry.has_config<PythConfig>(), ENoConfig);
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::type_key<PythConfig>(oracle_config_kind!())],
         ReplacePythConfig { setups, max_age_secs },
         clock,
@@ -748,7 +707,7 @@ public fun propose_update_risk_params<BaseAsset, QuoteAsset>(
     );
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         risk_keys(pool_id),
         UpdateRiskParams<BaseAsset, QuoteAsset> { pool_id, pool_config },
         clock,
@@ -802,7 +761,7 @@ public fun propose_update_risk_params_reduce_only<BaseAsset, QuoteAsset>(
     );
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         risk_keys(pool_id),
         UpdateRiskParamsReduceOnly<BaseAsset, QuoteAsset> { pool_id, pool_config },
         clock,
@@ -837,7 +796,7 @@ public fun propose_update_margin_pool_config<Asset>(
     let margin_pool_id = margin_pool.id();
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::object_key(pool_config_kind!(), margin_pool_id)],
         UpdateMarginPoolConfig<Asset> { margin_pool_id, margin_pool_config },
         clock,
@@ -874,7 +833,7 @@ public fun propose_update_interest_params<Asset>(
     let margin_pool_id = margin_pool.id();
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::object_key(interest_kind!(), margin_pool_id)],
         UpdateInterestParams<Asset> { margin_pool_id, interest_config },
         clock,
@@ -913,7 +872,7 @@ public fun propose_loosen_price_tolerance<BaseAsset, QuoteAsset>(
     assert!(tolerance > registry.price_tolerance(pool_id), ENotLooser);
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::object_key(price_tolerance_kind!(), pool_id)],
         LoosenPriceTolerance<BaseAsset, QuoteAsset> { pool_id, tolerance },
         clock,
@@ -947,7 +906,7 @@ public fun propose_loosen_max_price_age<BaseAsset, QuoteAsset>(
     assert!(max_age_ms > registry.max_price_age_ms(pool_id), ENotLooser);
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::object_key(max_price_age_kind!(), pool_id)],
         LoosenMaxPriceAge<BaseAsset, QuoteAsset> { pool_id, max_age_ms },
         clock,
@@ -981,7 +940,7 @@ public fun propose_loosen_max_order_ttl<BaseAsset, QuoteAsset>(
     assert!(max_order_ttl_ms > registry.max_order_ttl_ms(pool_id), ENotLooser);
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[admin_lock::object_key(max_order_ttl_kind!(), pool_id)],
         LoosenMaxOrderTtl<BaseAsset, QuoteAsset> { pool_id, max_order_ttl_ms },
         clock,
@@ -1017,7 +976,7 @@ public fun propose_loosen_min_open_risk_ratio<BaseAsset, QuoteAsset>(
     assert!(min_open_risk_ratio < registry.min_open_risk_ratio_ungated(pool_id), ENotLooser);
     lock.propose(
         proposer_cap,
-        admin_lock::margin_role!(),
+        role!(),
         vector[
             admin_lock::object_key(min_open_kind!(), pool_id),
             admin_lock::object_key(pair_risk_kind!(), pool_id),
@@ -1049,13 +1008,7 @@ public fun propose_mint_pause_cap(
     recipient: address,
     clock: &Clock,
 ): u64 {
-    lock.propose(
-        proposer_cap,
-        admin_lock::margin_role!(),
-        vector[],
-        MintPauseCap { recipient },
-        clock,
-    )
+    lock.propose(proposer_cap, role!(), vector[], MintPauseCap { recipient }, clock)
 }
 
 public fun execute_mint_pause_cap(
@@ -1089,11 +1042,7 @@ fun seed<Asset>(
         ESeedTooSmall,
     );
     lock.add_seed(margin_pool_id, supplier_cap);
-    lock.emit_instant(
-        admin_lock::margin_role!(),
-        b"seed_margin_pool",
-        option::some(margin_pool_id),
-    );
+    lock.emit_instant(role!(), b"seed_margin_pool", option::some(margin_pool_id));
 }
 
 /// A risk update depends on the pair's risk numbers, its on/off state, and its

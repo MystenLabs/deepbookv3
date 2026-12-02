@@ -653,6 +653,19 @@ public(package) fun remove_margin_pause_cap(self: &mut AdminLock, pause_cap_id: 
     self.last_revoke_ms = clock.timestamp_ms();
 }
 
+/// Aborts unless `proposer_cap` is the current one for `role`, then emits the
+/// instant action's event. `object_id` is the object it changes, when there is one.
+public(package) fun instant(
+    self: &AdminLock,
+    proposer_cap: &ProposerCap,
+    role: u8,
+    action: vector<u8>,
+    object_id: Option<ID>,
+) {
+    self.assert_proposer(proposer_cap, role);
+    self.emit_instant(role, action, object_id);
+}
+
 public(package) fun emit_instant(
     self: &AdminLock,
     role: u8,
