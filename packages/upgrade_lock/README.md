@@ -23,7 +23,7 @@ Each action is proposed by the cap's `ProposerCap`, matures `delay_ms()` (48h) a
 | Action | Propose | Run |
 | --- | --- | --- |
 | Upgrade | `propose_upgrade(digest)` | `authorize` returns the ticket for exactly that digest under the cap's own policy. The same transaction runs the upgrade and passes the receipt to `commit`. |
-| Release | `propose_release(to)` | `release` sends the cap to `to`, the object address of another lock, and the cap's `ProposerCap` stops working here. The other lock takes it in with `receive` and its own `ProposerCap`, and returns the cap's new `ProposerCap`. |
+| Release | `propose_release(to)` | `release` sends the cap to `to`, and the cap's `ProposerCap` stops working here. `to` can be another lock's object address, where that lock takes the cap in with `receive` and its own `ProposerCap` and returns the cap's new `ProposerCap`. It can also be an account, which then holds the cap with no timelock. The lock can't tell which, so reviewers check `to` during the 48h. |
 | Burn | `propose_burn` | `burn` makes the package immutable. Burning the lock's own cap also ends `lock`, `receive` and `migrate`. |
 
 `cancel` removes the cap's pending action at any time, matured or not.
