@@ -2,7 +2,7 @@
 
 `admin_lock` holds DeepBook's admin caps so that every change that could hurt users runs only after a public 48h delay. Changes that can't hurt users, such as closing a pair or tightening a limit, still run at once, and pause caps keep acting on DeepBook directly. Anyone watching the chain sees the exact arguments of every delayed change two days before it can run.
 
-It holds core's `DeepbookAdminCap`, margin's `MarginAdminCap` with every `MarginPoolCap` and `MaintainerCap`, and the liquidation vault's `LiquidationAdminCap`. The `UpgradeCap`s of those packages, and of this one, sit in [`upgrade_lock`](../upgrade_lock/README.md).
+It holds core's `DeepbookAdminCap`, margin's `MarginAdminCap` with every `MarginPoolCap` and `MaintainerCap`, and the liquidation vault's `LiquidationAdminCap`. The `UpgradeCap`s of those packages, and of this one, sit in [`upgrade_lock`](../upgrade_lock/README.md), and every upgrade of them goes through its [proposal review checklist](../upgrade_lock/README.md#reviewing-a-proposal).
 
 ## Objects
 
