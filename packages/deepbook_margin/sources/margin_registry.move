@@ -965,24 +965,7 @@ public(package) fun update_current_price(
 }
 
 // === Public-Package Functions ===
-#[allow(lint(self_transfer))]
 public(package) fun register_margin_pool(
-    self: &mut MarginRegistry,
-    key: TypeName,
-    margin_pool_id: ID,
-    maintainer_cap: &MaintainerCap,
-    ctx: &mut TxContext,
-) {
-    let margin_pool_cap = self.register_margin_pool_with_cap(
-        key,
-        margin_pool_id,
-        maintainer_cap,
-        ctx,
-    );
-    transfer::public_transfer(margin_pool_cap, ctx.sender());
-}
-
-public(package) fun register_margin_pool_with_cap(
     self: &mut MarginRegistry,
     key: TypeName,
     margin_pool_id: ID,
