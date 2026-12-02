@@ -4,7 +4,7 @@
 /// The lock's own rules: install, proposals and their timing, cancel,
 /// counters, the 6h path, drops and migrate. Spot actions stand in for any
 /// proposal. The install's on-chain package check needs published packages,
-/// so these tests install with `install_for_testing` and the Testnet run
+/// so these tests install with `install_unchecked` and the Testnet run
 /// covers that check.
 #[test_only]
 module admin_lock::admin_lock_tests;
@@ -74,7 +74,7 @@ fun core_version(): u64 { constants::current_version() }
 
 fun margin_version(): u64 { margin_constants::margin_version() }
 
-/// Runs `install_for_testing` with the given plan and returns everything, so
+/// Runs `install_unchecked` with the given plan and returns everything, so
 /// the caller can deposit and finish.
 fun install_plan(
     scenario: &mut Scenario,
@@ -96,7 +96,7 @@ fun install_plan(
         keys,
     ) = staged.unpack();
     let (mut lock, upgrade_locks, registry, margin_registry) = test_env::take(scenario, ids);
-    let (spot, margin, vault) = lock.install_for_testing(
+    let (spot, margin, vault) = lock.install_unchecked(
         &install_cap,
         &upgrade_locks,
         own_cap_id,
@@ -481,7 +481,7 @@ fun install_twice_aborts() {
     let deepbook_admin_cap = registry::get_admin_cap_for_testing(scenario.ctx());
     let margin_admin_cap = margin_registry::new_for_testing(scenario.ctx());
     let liquidation_admin_cap = liquidation_vault::create_admin_cap_for_testing(scenario.ctx());
-    let (_spot, _margin, _vault) = lock.install_for_testing(
+    let (_spot, _margin, _vault) = lock.install_unchecked(
         &install_cap,
         &upgrade_locks,
         ids.own_cap(),
@@ -915,7 +915,7 @@ fun action_with_another_locks_cap_aborts() {
     let mut other = scenario.take_shared_by_id<AdminLock>(other_id);
     let other_install_cap = scenario.take_from_sender<InstallCap>();
     let (lock, upgrade_locks, mut registry, margin_registry) = test_env::take(&scenario, &ids);
-    let (other_spot, _other_margin, _other_vault) = other.install_for_testing(
+    let (other_spot, _other_margin, _other_vault) = other.install_unchecked(
         &other_install_cap,
         &upgrade_locks,
         ids.own_cap(),
