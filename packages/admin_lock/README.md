@@ -102,4 +102,4 @@ The lock emits `LockInstalledEvent`, `ProposedEvent` (with the full action), `Ex
 sui move test --path packages/admin_lock --gas-limit 100000000000 --package-size 64
 ```
 
-The tests install with `install_for_testing`, which skips the check that the core, margin and vault caps control those packages, because its native needs packages published on chain. Margin keeps one margin pool per asset, so the checks that bind a margin pool proposal to its pool can't be reached in a test.
+The tests install with `install_unchecked`, which skips the check that the core, margin and vault caps control those packages, because its native needs packages published on chain. Margin keeps one margin pool per asset, so the checks that bind a margin pool proposal to its pool can't be reached in a test.
