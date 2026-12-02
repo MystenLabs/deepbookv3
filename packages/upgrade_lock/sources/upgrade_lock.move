@@ -12,9 +12,10 @@
 /// nobody can fill the lock with unrelated caps.
 ///
 /// An upgrade runs `authorize`, the upgrade and `commit` in one transaction.
-/// `release` moves a cap to another lock's object address, which takes it in
-/// with `receive`. Release doesn't go through `authorize` or `commit`, so it's
-/// the way out if either ever breaks. `burn` makes a package immutable.
+/// `release` moves a cap to any address: another lock's object address, which
+/// takes it in with `receive`, or an account, which takes it out of the
+/// timelock. Release doesn't go through `authorize` or `commit`, so it's the
+/// way out if either ever breaks. `burn` makes a package immutable.
 module upgrade_lock::upgrade_lock;
 
 use std::type_name;
@@ -379,7 +380,10 @@ public fun propose_upgrade(
     });
 }
 
-/// Proposes moving the cap to `to`, the object address of another lock.
+/// Proposes moving the cap to `to`, which can be any address. To hand it to
+/// another lock, use that lock's object address, and that lock takes it in with
+/// `receive`. An account address takes the cap out of the timelock. The lock
+/// can't tell which `to` is, so reviewers check it during the 48h.
 public fun propose_release(
     self: &mut UpgradeLocks,
     proposer_cap: &ProposerCap,
