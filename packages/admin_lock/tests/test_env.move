@@ -32,7 +32,7 @@ use upgrade_lock::upgrade_lock::{
 };
 
 const PUBLISHER: address = @0x37F187;
-// The DeepBook caps' packages. `install_for_testing` skips the on-chain
+// The DeepBook caps' packages. `install_unchecked` skips the on-chain
 // package check, and a cap for package 0x0 can't be upgraded in a unit test.
 const CORE_PACKAGE: address = @0xC0DE;
 const MARGIN_PACKAGE: address = @0x3A26;
@@ -293,7 +293,7 @@ public fun install(scenario: &mut Scenario, ids: &Ids, staged: Staged): Caps {
         keys,
     ) = staged.unpack();
     let (mut lock, upgrade_locks, registry, margin_registry) = take(scenario, ids);
-    let (spot, margin, vault) = lock.install_for_testing(
+    let (spot, margin, vault) = lock.install_unchecked(
         &install_cap,
         &upgrade_locks,
         ids.own_cap,
