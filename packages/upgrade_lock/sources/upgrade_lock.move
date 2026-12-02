@@ -437,6 +437,8 @@ public fun cancel(self: &mut UpgradeLocks, proposer_cap: &ProposerCap) {
 
 /// Anyone, once the upgrade has matured. Returns the ticket for exactly the
 /// proposed digest. The same transaction runs the upgrade and then `commit`.
+/// Sui runs `init` in each module the upgrade adds as this transaction's
+/// sender, who can be anyone, so such an `init` must not trust `ctx.sender()`.
 public fun authorize(self: &mut UpgradeLocks, upgrade_cap_id: ID, clock: &Clock): UpgradeTicket {
     self.assert_current_version();
     let key = PendingKey(upgrade_cap_id);

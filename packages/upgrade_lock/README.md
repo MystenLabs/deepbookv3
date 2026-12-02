@@ -30,6 +30,18 @@ Each action is proposed by the cap's `ProposerCap`, matures `delay_ms()` (48h) a
 
 Release doesn't go through `authorize` or `commit`, so it's the way out if either ever breaks. A cap can't be released to the lock it's in.
 
+## Reviewing a proposal
+
+Every proposal is public for 48h before anyone can run it. Check each one against this list before it matures, and `cancel` it if any item fails.
+
+For an upgrade:
+
+1. **No module the upgrade adds trusts `ctx.sender()` in its `init`.** Sui runs `init` in each module an upgrade adds, as the sender of the transaction that runs the upgrade. Without the lock that sender held the `UpgradeCap`. With it, anyone can run a matured upgrade, so a cap or object an added `init` sends to `ctx.sender()` goes to whoever ran it. That covers a direct `transfer::transfer(x, ctx.sender())` and any helper that does the same. Send such objects to a fixed address, or keep them in a shared object that a cap the admin already holds can claim. `init` in a module that already exists doesn't run again.
+2. **The digest is the reviewed code.** Build the reviewed commit with the same `sui` version the proposer used, run `sui move build --dump-bytecode-as-base64`, and compare its `digest` with the proposal's. The digest also covers the dependency list.
+3. **The version gate moves with it.** If the package has a version constant, the upgrade bumps it, and the step that turns the new version on is planned. For an upgrade of the lock itself, that's `migrate`.
+
+For a release, `to` is the intended lock's object address or account.
+
 ## Version gate
 
 The lock keeps its own version number, and every function that changes state checks it. After an upgrade of the lock itself, `migrate`, run with the lock's own `ProposerCap`, moves the number up, so the older code stops working. It only moves up. Every read skips the check, so a package that links an older version of the lock can always read it.
@@ -41,10 +53,6 @@ The lock keeps its own version number, and every function that changes state che
 ## Events
 
 Every state change emits an event carrying the lock's id: `LockInstalledEvent`, `CapLockedEvent`, `CapReceivedEvent`, `UpgradeProposedEvent`, `ReleaseProposedEvent`, `BurnProposedEvent`, `ProposalCancelledEvent`, `UpgradeAuthorizedEvent`, `UpgradeCommittedEvent`, `CapReleasedEvent`, `CapBurnedEvent` and `LockMigratedEvent`.
-
-## Upgrading a package added by an upgrade
-
-Anyone can run a matured upgrade, and an `init` in a module the upgrade adds runs as whoever sent that transaction. So no module added by an upgrade of a locked package may use `ctx.sender()` in its `init`, including through framework helpers that send to the sender.
 
 ## Testing
 
