@@ -290,7 +290,7 @@ public fun execute_enable_version(
     proposal_id: u64,
     clock: &Clock,
 ) {
-    let (EnableVersion { version }, proposed_ms, _) = lock.take_unchecked_time<EnableVersion>(
+    let (EnableVersion { version }, proposed_ms) = lock.take_unchecked_time<EnableVersion>(
         proposal_id,
     );
     lock.assert_upgrade_locks(upgrade_locks);

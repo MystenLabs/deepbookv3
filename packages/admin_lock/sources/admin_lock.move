@@ -357,13 +357,24 @@ public fun install(
     liquidation_admin_cap: LiquidationAdminCap,
     ctx: &mut TxContext,
 ): (ProposerCap, ProposerCap, ProposerCap) {
-    check_cap_packages(
-        upgrade_locks,
-        core_upgrade_cap_id,
-        margin_upgrade_cap_id,
-        vault_upgrade_cap_id,
+    // Checks on chain that each `UpgradeCap` controls the package it's named
+    // for. Its native needs packages published on chain, so unit tests call
+    // `install_unchecked`.
+    assert!(
+        upgrade_locks.cap_original_package(core_upgrade_cap_id) == original_package<Registry>(),
+        EWrongCapPackage,
     );
-    self.install_inner(
+    assert!(
+        upgrade_locks.cap_original_package(margin_upgrade_cap_id)
+            == original_package<MarginRegistry>(),
+        EWrongCapPackage,
+    );
+    assert!(
+        upgrade_locks.cap_original_package(vault_upgrade_cap_id)
+            == original_package<LiquidationAdminCap>(),
+        EWrongCapPackage,
+    );
+    self.install_unchecked(
         install_cap,
         upgrade_locks,
         own_upgrade_cap_id,
@@ -570,7 +581,8 @@ public(package) fun type_key<T>(kind: u8): CounterKey {
 /// A version of core (package 0) or margin (package 1). Each package has its
 /// own counter per version, so a core drop never voids a margin enable.
 public(package) fun version_key(package: u8, version: u64): CounterKey {
-    counter_key(version_kind(package), no_id(), no_id(), version, option::none())
+    let kind = if (package == core_package!()) 1 else 2;
+    counter_key(kind, no_id(), no_id(), version, option::none())
 }
 
 /// A setting's counter. Zero until the lock first changes it.
@@ -722,17 +734,17 @@ public(package) fun take<Action: copy + drop + store>(
     proposal_id: u64,
     clock: &Clock,
 ): Action {
-    let (action, proposed_ms, _) = self.take_unchecked_time<Action>(proposal_id);
+    let (action, proposed_ms) = self.take_unchecked_time<Action>(proposal_id);
     assert_runnable(proposed_ms, proposed_ms + delay!(), clock);
     action
 }
 
 /// `take` without the time check, for an execute that decides its own ready
-/// time (the 6h path). It returns the proposal time and the recorded ready time.
+/// time (the 6h path). It returns the proposal time.
 public(package) fun take_unchecked_time<Action: copy + drop + store>(
     self: &mut AdminLock,
     proposal_id: u64,
-): (Action, u64, u64) {
+): (Action, u64) {
     self.assert_active();
     let key = ProposalKey(proposal_id);
     assert!(self.id.exists_with_type<ProposalKey, Proposal<Action>>(key), ENoProposal);
@@ -740,7 +752,7 @@ public(package) fun take_unchecked_time<Action: copy + drop + store>(
         role: _,
         proposer_cap_id: _,
         proposed_ms,
-        ready_ms,
+        ready_ms: _,
         snapshots,
         action,
     } = self.id.remove(key);
@@ -748,7 +760,7 @@ public(package) fun take_unchecked_time<Action: copy + drop + store>(
         assert!(self.counter(snapshot.key) == snapshot.value, ESettingChanged);
     });
     event::emit(ExecutedEvent { lock_id: object::id(self), proposal_id });
-    (action, proposed_ms, ready_ms)
+    (action, proposed_ms)
 }
 
 /// After `version` of `package` is turned on: moves the 6h path up when it's
@@ -772,8 +784,9 @@ public(package) fun record_enable(
     self.bump(version_key(package, version));
 }
 
-// === Private Functions ===
-fun install_inner(
+/// `install` without the on-chain package check. Unit tests call it, because
+/// that check's native needs packages published on chain.
+public(package) fun install_unchecked(
     self: &mut AdminLock,
     _install_cap: &InstallCap,
     upgrade_locks: &UpgradeLocks,
@@ -868,32 +881,7 @@ fun install_inner(
     (spot, margin, vault)
 }
 
-/// Checks on chain that each recorded `UpgradeCap` controls the package it's
-/// named for. Its native needs packages published on chain, so unit tests
-/// install with `install_for_testing`, which skips it.
-fun check_cap_packages(
-    upgrade_locks: &UpgradeLocks,
-    core_upgrade_cap_id: ID,
-    margin_upgrade_cap_id: ID,
-    vault_upgrade_cap_id: ID,
-) {
-    assert!(
-        upgrade_locks.cap_original_package(core_upgrade_cap_id)
-            == original_package<Registry>(),
-        EWrongCapPackage,
-    );
-    assert!(
-        upgrade_locks.cap_original_package(margin_upgrade_cap_id)
-            == original_package<MarginRegistry>(),
-        EWrongCapPackage,
-    );
-    assert!(
-        upgrade_locks.cap_original_package(vault_upgrade_cap_id)
-            == original_package<LiquidationAdminCap>(),
-        EWrongCapPackage,
-    );
-}
-
+// === Private Functions ===
 fun drop_pending_enables(self: &mut AdminLock, package: u8, version: u64) {
     assert!(self.installed, ENotInstalled);
     // Any lock version at least as new as the object, so a pause cap holder
@@ -929,10 +917,6 @@ fun upgrade_cap_id(self: &AdminLock, package: u8): ID {
     if (package == core_package!()) self.core_upgrade_cap_id else self.margin_upgrade_cap_id
 }
 
-fun version_kind(package: u8): u8 {
-    if (package == core_package!()) 1 else 2
-}
-
 fun no_id(): ID { object::id_from_address(@0x0) }
 
 fun compatible_policy(): u8 { 0 }
@@ -956,48 +940,6 @@ fun max_of(values: &vector<u64>): u64 {
 #[test_only]
 public fun init_for_testing(ctx: &mut TxContext) {
     init(ctx);
-}
-
-/// `install` without the on-chain package check, whose native needs packages
-/// published on chain.
-#[test_only]
-public fun install_for_testing(
-    self: &mut AdminLock,
-    install_cap: &InstallCap,
-    upgrade_locks: &UpgradeLocks,
-    own_upgrade_cap_id: ID,
-    core_upgrade_cap_id: ID,
-    margin_upgrade_cap_id: ID,
-    vault_upgrade_cap_id: ID,
-    core_registry: &Registry,
-    margin_registry: &MarginRegistry,
-    expected_core_versions: vector<u64>,
-    expected_margin_versions: vector<u64>,
-    expected_core_pause_caps: vector<ID>,
-    expected_margin_pause_caps: vector<ID>,
-    deepbook_admin_cap: DeepbookAdminCap,
-    margin_admin_cap: MarginAdminCap,
-    liquidation_admin_cap: LiquidationAdminCap,
-    ctx: &mut TxContext,
-): (ProposerCap, ProposerCap, ProposerCap) {
-    self.install_inner(
-        install_cap,
-        upgrade_locks,
-        own_upgrade_cap_id,
-        core_upgrade_cap_id,
-        margin_upgrade_cap_id,
-        vault_upgrade_cap_id,
-        core_registry,
-        margin_registry,
-        expected_core_versions,
-        expected_margin_versions,
-        expected_core_pause_caps,
-        expected_margin_pause_caps,
-        deepbook_admin_cap,
-        margin_admin_cap,
-        liquidation_admin_cap,
-        ctx,
-    )
 }
 
 /// Stands in for a newer package having migrated the lock.
