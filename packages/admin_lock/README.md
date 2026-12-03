@@ -55,9 +55,11 @@ An instant `revoke_pause_cap` refuses the last pause cap of its registry. Core a
 
 `disable_deepbook_pool` and `disable_deepbook_pool_for_loan` work during a margin or spot pause. Closing a pair that's already closed changes nothing, but still voids pending proposals to open it.
 
-`create_margin_pool` keeps the new pool's `MarginPoolCap` in the lock. `seed_margin_pool` supplies at least 1,000,000 shares that the lock keeps and never withdraws. Capital injections and lending need a seeded pool.
+The `tighten_*` and `loosen_*` actions check only the direction. The floors and maxima are margin's own, in `margin_constants`, not this package's.
 
-Margin's `update_risk_params` stores a pair closed. The open-pair variant reopens it in the same call, and the closed-pair variant opens it first, so a pair's state doesn't change and nobody can trade between the two calls.
+`create_margin_pool` keeps the new pool's `MarginPoolCap` in the lock. `seed_margin_pool` supplies at least 1,000,000 shares that the lock keeps and never withdraws. That's a share count, so its value depends on the asset's decimals. Capital injections and lending need a seeded pool.
+
+Margin's `update_risk_params` stores a pair closed. The open-pair variant reopens it in the same call, and the closed-pair variant opens it first, so a pair's state doesn't change and nobody can trade between the two calls. Both emit margin's `DeepbookPoolUpdated { enabled: true }` along the way, so the pair's state is the last of that event and `DeepbookPoolConfigUpdated` in the transaction.
 
 ## Liquidation vault
 
@@ -84,7 +86,7 @@ A holder of a pause cap on the lock's own copy of that registry's list can call 
 
 ## Linkage
 
-Sui's unified linkage runs every package in a transaction at one version. A transaction that also calls a newer published core or margin runs the lock's calls on that code. A core or margin upgrade only needs an upgrade of this package when the list of wrapped functions changes.
+Sui's unified linkage runs every package in a transaction at one version. A transaction that also calls a newer published core or margin runs the lock's calls on that code. A core or margin upgrade only needs an upgrade of this package when the list of wrapped functions changes. It can still change what a wrapped instant action does, so review each core or margin upgrade proposal against the instant actions above.
 
 ## Version gate
 
@@ -96,7 +98,7 @@ The lock keeps its own version number, and every action checks it. After an upgr
 
 ## Events
 
-The lock emits `LockInstalledEvent`, `ProposedEvent` (with the full action), `ExecutedEvent`, `CancelledEvent`, `InstantActionEvent` (naming the action and the object it changed), `PauseCapMintedEvent` (the new cap's id and recipient), `EnablesDroppedEvent` and `LockMigratedEvent`, each carrying the lock's id. DeepBook's own functions emit their usual events as well. An instant action's values, such as a new treasury address, are arguments of its transaction.
+The lock emits `LockInstalledEvent`, `ProposedEvent` (with the full action), `ExecutedEvent`, `CancelledEvent`, `InstantActionEvent` (naming the action and the object it changed), `PauseCapMintedEvent` (the new cap's id and recipient), `EnablesDroppedEvent` and `LockMigratedEvent`, each carrying the lock's id. DeepBook's own functions emit their usual events as well. An instant action's values, such as a new treasury address, are arguments of its transaction. `finish_install` emits nothing itself, and runs in the same transaction as `install`'s `LockInstalledEvent`.
 
 ## Testing
 
