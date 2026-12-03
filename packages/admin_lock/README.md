@@ -28,14 +28,16 @@ The tables below name each 48h action without its prefix: `enable_version` is `p
 
 Every change the lock makes to a setting bumps that setting's counter, and an execute aborts if any counter it recorded has moved. So an instant action voids every pending proposal for the same setting, such as closing a pair voiding a pending enable of it.
 
+An instant `revoke_pause_cap` refuses the last pause cap of its registry. Core and margin are counted apart, so a second margin pause cap doesn't let the last core one go at once. The last one goes only through the 48h `revoke_pause_cap`, so neither registry loses its last pause cap without 48h notice.
+
 ## Spot
 
 | Instant | 48h |
 | --- | --- |
-| `revoke_pause_cap`, `deauthorize_app` | `enable_version`, `authorize_app` |
+| `revoke_pause_cap` (not the last one), `deauthorize_app` | `enable_version`, `authorize_app` |
 | `lower_tick_size`, `lower_lot_size` (lot size at least 1,000) | `raise_tick_size`, `raise_min_size` |
 | `create_pool` (not whitelisted), `unregister_pool` | `create_whitelisted_pool` |
-| `add_stablecoin`, `remove_stablecoin` | `mint_pause_cap` to a fixed recipient |
+| `add_stablecoin`, `remove_stablecoin` | `mint_pause_cap` to a fixed recipient, `revoke_pause_cap` (including the last one) |
 | `enable_ewma_state`, `set_ewma_params` | |
 | `set_treasury_address`, `init_balance_manager_map` | |
 
@@ -43,7 +45,7 @@ Every change the lock makes to a setting bumps that setting's counter, and an ex
 
 | Instant | 48h |
 | --- | --- |
-| `revoke_pause_cap`, `mint_maintainer_cap`, `revoke_maintainer_cap` | `enable_version`, `mint_pause_cap` to a fixed recipient |
+| `revoke_pause_cap` (not the last one), `mint_maintainer_cap`, `revoke_maintainer_cap` | `enable_version`, `mint_pause_cap` to a fixed recipient, `revoke_pause_cap` (including the last one) |
 | `register_deepbook_pool` (stored off), `disable_deepbook_pool` | `enable_deepbook_pool` |
 | `disable_deepbook_pool_for_loan` | `enable_deepbook_pool_for_loan` (seeded pools only) |
 | `create_margin_pool`, `seed_margin_pool`, `admin_inject_capital` (seeded pools only) | `update_margin_pool_config`, `update_interest_params` |

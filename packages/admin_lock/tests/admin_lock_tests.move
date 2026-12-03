@@ -1049,8 +1049,15 @@ fun drop_of_an_older_version_keeps_the_6h_path() {
 fun revoke_holds_the_6h_path_for_48h() {
     // A revoke at R and a proposal 1h later: ready at R + 48h, an hour
     // before the proposal's own 48h.
-    let (scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
     let (mut lock, upgrade_locks, mut registry, margin_registry) = test_env::take(&scenario, &ids);
+    test_env::mint_second_core_pause_cap(
+        &mut lock,
+        &mut registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
+    );
     registry.disable_version_pause_cap(core_version(), caps.core_pause());
     let revoke_ms = clock.timestamp_ms();
     spot::revoke_pause_cap(&mut lock, caps.spot(), &mut registry, ids.core_pause_cap(), &clock);
@@ -1072,8 +1079,15 @@ fun revoke_holds_the_6h_path_for_48h() {
 fun revoke_after_a_6h_proposal_holds_it_for_48h() {
     // The re-enable is proposed at P on the 6h path, and a pause cap is
     // revoked at P + 1h. At P + 6h the revoke's 48h hold still applies.
-    let (scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
     let (mut lock, upgrade_locks, mut registry, _margin_registry) = test_env::take(&scenario, &ids);
+    test_env::mint_second_core_pause_cap(
+        &mut lock,
+        &mut registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
+    );
     registry.disable_version_pause_cap(core_version(), caps.core_pause());
     let proposal_id = spot::propose_enable_version(
         &mut lock,
@@ -1372,10 +1386,17 @@ fun enable_with_another_upgrade_lock_aborts() {
 
 #[test, expected_failure(abort_code = admin_lock::EInvalidPauseCap)]
 fun drop_with_a_revoked_pause_cap_aborts() {
-    let (scenario, clock, ids, caps) = test_env::setup();
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
     let (mut lock, _upgrade_locks, mut registry, _margin_registry) = test_env::take(
         &scenario,
         &ids,
+    );
+    test_env::mint_second_core_pause_cap(
+        &mut lock,
+        &mut registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
     );
     spot::revoke_pause_cap(&mut lock, caps.spot(), &mut registry, ids.core_pause_cap(), &clock);
     lock.drop_pending_core_enables(caps.core_pause(), core_version());
@@ -1397,10 +1418,17 @@ fun drop_with_another_registrys_pause_cap_aborts() {
 
 #[test, expected_failure(abort_code = admin_lock::EInvalidPauseCap)]
 fun margin_drop_with_a_revoked_pause_cap_aborts() {
-    let (scenario, clock, ids, caps) = test_env::setup();
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
     let (mut lock, _upgrade_locks, _registry, mut margin_registry) = test_env::take(
         &scenario,
         &ids,
+    );
+    test_env::mint_second_margin_pause_cap(
+        &mut lock,
+        &mut margin_registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
     );
     margin::revoke_pause_cap(
         &mut lock,

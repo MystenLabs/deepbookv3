@@ -136,8 +136,15 @@ fun put_pair(pool: Pool<BTC, USDC>, btc_pool: MarginPool<BTC>, usdc_pool: Margin
 
 #[test]
 fun revoke_pause_cap_removes_it_everywhere() {
-    let (scenario, clock, ids, caps) = test_env::setup();
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
     let (mut lock, upgrade_locks, registry, mut margin_registry) = test_env::take(&scenario, &ids);
+    test_env::mint_second_margin_pause_cap(
+        &mut lock,
+        &mut margin_registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
+    );
     margin::revoke_pause_cap(
         &mut lock,
         caps.margin(),
@@ -145,10 +152,83 @@ fun revoke_pause_cap_removes_it_everywhere() {
         ids.margin_pause_cap(),
         &clock,
     );
+    assert_eq!(margin_registry.allowed_pause_caps().contains(&ids.margin_pause_cap()), false);
+    assert_eq!(margin_registry.allowed_pause_caps().length(), 1);
+    assert_eq!(lock.margin_pause_caps().contains(&ids.margin_pause_cap()), false);
+    assert_eq!(lock.margin_pause_caps().length(), 1);
+    assert_eq!(lock.last_revoke_ms(), clock.timestamp_ms());
+    test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
+}
+
+#[test, expected_failure(abort_code = margin::ELastPauseCap)]
+fun revoke_last_pause_cap_aborts() {
+    let (scenario, clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, _registry, mut margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    margin::revoke_pause_cap(
+        &mut lock,
+        caps.margin(),
+        &mut margin_registry,
+        ids.margin_pause_cap(),
+        &clock,
+    );
+    abort 999
+}
+
+#[test, expected_failure(abort_code = margin::ELastPauseCap)]
+fun second_core_pause_cap_doesnt_count_for_margin() {
+    // Core and margin count their pause caps separately.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, mut margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    test_env::mint_second_core_pause_cap(
+        &mut lock,
+        &mut registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
+    );
+    margin::revoke_pause_cap(
+        &mut lock,
+        caps.margin(),
+        &mut margin_registry,
+        ids.margin_pause_cap(),
+        &clock,
+    );
+    abort 999
+}
+
+#[test]
+fun revoke_last_pause_cap_after_48h() {
+    let (scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, upgrade_locks, registry, mut margin_registry) = test_env::take(&scenario, &ids);
+    let proposal_id = margin::propose_revoke_pause_cap(
+        &mut lock,
+        caps.margin(),
+        ids.margin_pause_cap(),
+        &clock,
+    );
+    clock.increment_for_testing(DELAY_MS);
+    margin::execute_revoke_pause_cap(&mut lock, &mut margin_registry, proposal_id, &clock);
     assert_eq!(margin_registry.allowed_pause_caps().length(), 0);
     assert_eq!(lock.margin_pause_caps().length(), 0);
     assert_eq!(lock.last_revoke_ms(), clock.timestamp_ms());
+    // Core's pause cap is untouched.
+    assert_eq!(registry.allowed_pause_caps().length(), 1);
+    assert_eq!(lock.core_pause_caps().length(), 1);
     test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
+}
+
+#[test, expected_failure(abort_code = margin::ENotPauseCap)]
+fun propose_revoke_of_a_core_pause_cap_aborts() {
+    let (scenario, clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, _registry, _margin_registry) = test_env::take(&scenario, &ids);
+    margin::propose_revoke_pause_cap(&mut lock, caps.margin(), ids.core_pause_cap(), &clock);
+    abort 999
 }
 
 #[test]
