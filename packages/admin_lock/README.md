@@ -18,7 +18,7 @@ It holds core's `DeepbookAdminCap`, margin's `MarginAdminCap` with every `Margin
    - `deposit_margin_pool_cap` and `margin::seed_margin_pool_at_install` for every margin pool, and `deposit_maintainer_cap` for every `MaintainerCap`.
    - `finish_install` with the id of every margin pool. It checks that the lock holds every `MaintainerCap` margin accepts, and the `MarginPoolCap` and a seed of every margin pool margin has registered, then uses up the `InstallCap`. Nothing else works until it runs.
 
-`install` checks that this package's `UpgradeCap` is fresh and controls this package, that all four caps use the compatible policy, that the core, margin and vault caps control those packages, and that both registries' version and pause cap lists match the plan.
+`install` checks that this package's `UpgradeCap` is fresh and controls this package, that all four caps use the compatible policy, that the core, margin and vault caps control those packages, and that both registries' version and pause cap lists match the plan, with at least one pause cap each.
 
 ## Proposals
 
@@ -28,7 +28,7 @@ The tables below name each 48h action without its prefix: `enable_version` is `p
 
 Every change the lock makes to a setting bumps that setting's counter, and an execute aborts if any counter it recorded has moved. So an instant action voids every pending proposal for the same setting, such as closing a pair voiding a pending enable of it.
 
-An instant `revoke_pause_cap` refuses the last pause cap of its registry. Core and margin are counted apart, so a second margin pause cap doesn't let the last core one go at once. The last one goes only through the 48h `revoke_pause_cap`, so neither registry loses its last pause cap without 48h notice.
+An instant `revoke_pause_cap` refuses the last pause cap of its registry. Core and margin are counted apart, so a second margin pause cap doesn't let the last core one go at once. The last one goes only through the 48h `revoke_pause_cap`, and every revoke, instant or 48h, voids that registry's pending 48h revokes. So a registry loses its last pause cap only through a proposal made while it was the last one.
 
 ## Spot
 
@@ -59,7 +59,7 @@ The `tighten_*` and `loosen_*` actions check only the direction. The floors and 
 
 `create_margin_pool` keeps the new pool's `MarginPoolCap` in the lock. `seed_margin_pool` supplies at least 1,000,000 shares that the lock keeps and never withdraws. That's a share count, so its value depends on the asset's decimals. Capital injections and lending need a seeded pool.
 
-Margin's `update_risk_params` stores a pair closed. The open-pair variant reopens it in the same call, and the closed-pair variant opens it first, so a pair's state doesn't change and nobody can trade between the two calls. Both emit margin's `DeepbookPoolUpdated { enabled: true }` along the way, so the pair's state is the last of that event and `DeepbookPoolConfigUpdated` in the transaction.
+Margin's `update_risk_params` stores a pair closed. The open-pair variant reopens it in the same call, and the closed-pair variant opens it first, so a pair's state doesn't change and nobody can trade between the two calls. The reduce-only variant also checks the pair is still off afterwards. Both emit margin's `DeepbookPoolUpdated { enabled: true }` along the way, so the pair's state is the last of that event and `DeepbookPoolConfigUpdated` in the transaction.
 
 ## Liquidation vault
 
@@ -78,7 +78,7 @@ A version normally comes back 48h after the proposal. A pause of the newest vers
 - the package's `UpgradeCap` is still in the upgrade lock, at the version it had when the lock turned that version on,
 - no pause cap holder has closed the path.
 
-It's never ready sooner than 48h after the last pause cap revoke, so the ready time is `min(propose + 48h, max(propose + 6h, last revoke + 48h))`. Execute checks the conditions again and falls back to 48h after the proposal if one no longer holds.
+A pause cap revoke holds the 6h path for 48h, but never past the normal 48h, so the ready time is `min(propose + 48h, max(propose + 6h, last revoke + 48h))`. Execute checks the conditions again and falls back to 48h after the proposal if one no longer holds.
 
 `install` takes each package's newest version as the highest one in its registry's list, not the code's `current_version()`. A newer version turned on through the lock moves the path up and opens it again, unless the package's `UpgradeCap` has been burned or released.
 
