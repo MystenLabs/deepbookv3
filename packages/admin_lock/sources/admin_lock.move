@@ -6,7 +6,7 @@
 /// proposed with its exact arguments and runs only after a public 48h delay,
 /// within a 72h window, when anyone can run it.
 ///
-/// This module owns the shared state: the caps, the three `ProposerCap`
+/// This module owns the shared state: the caps, the three `AdminProposerCap`
 /// roles, proposals and their timing, the per-setting counters that void
 /// stale proposals, the lock's own copy of the pause cap lists, the 6h path
 /// for undoing a false-alarm pause, and the version gate. The `spot`, `margin`
@@ -28,7 +28,7 @@ use sui::{
     table::{Self, Table},
     vec_set::{Self, VecSet}
 };
-use upgrade_lock::upgrade_lock::{UpgradeLocks, ProposerCap as UpgradeProposerCap};
+use upgrade_lock::upgrade_lock::{UpgradeLocks, UpgradeProposerCap};
 
 use fun df::add as UID.add;
 use fun df::borrow as UID.borrow;
@@ -71,7 +71,7 @@ macro fun fast_delay(): u64 { 6 * 60 * 60 * 1000 }
 
 macro fun window(): u64 { 72 * 60 * 60 * 1000 }
 
-// Roles. One `ProposerCap` per admin cap.
+// Roles. One `AdminProposerCap` per admin cap.
 public(package) macro fun spot_role(): u8 { 0 }
 
 public(package) macro fun margin_role(): u8 { 1 }
@@ -95,7 +95,7 @@ public struct AdminLock has key {
     own_upgrade_cap_id: ID,
     core_upgrade_cap_id: ID,
     margin_upgrade_cap_id: ID,
-    /// The one `ProposerCap` id per role, indexed by role.
+    /// The one `AdminProposerCap` id per role, indexed by role.
     proposer_cap_ids: vector<ID>,
     next_proposal_id: u64,
     /// One counter per setting. Every change the lock makes to a setting bumps
@@ -131,7 +131,7 @@ public struct InstallCap has key {
     id: UID,
 }
 
-public struct ProposerCap has key, store {
+public struct AdminProposerCap has key, store {
     id: UID,
     role: u8,
 }
@@ -224,7 +224,7 @@ public struct LockMigratedEvent has copy, drop {
     to_version: u64,
 }
 
-// The publisher is the multisig that will hold the `ProposerCap`s.
+// The publisher is the multisig that will hold the `AdminProposerCap`s.
 fun init(ctx: &mut TxContext) {
     transfer::share_object(AdminLock {
         id: object::new(ctx),
@@ -267,11 +267,11 @@ public fun upgrade_cap_ids(self: &AdminLock): (ID, ID, ID) {
     (self.own_upgrade_cap_id, self.core_upgrade_cap_id, self.margin_upgrade_cap_id)
 }
 
-/// The `ProposerCap` ids for the spot, margin and vault roles.
+/// The `AdminProposerCap` ids for the spot, margin and vault roles.
 public fun proposer_cap_ids(self: &AdminLock): vector<ID> { self.proposer_cap_ids }
 
-/// A `ProposerCap`'s role: 0 spot, 1 margin, 2 vault.
-public fun role(proposer_cap: &ProposerCap): u8 { proposer_cap.role }
+/// An `AdminProposerCap`'s role: 0 spot, 1 margin, 2 vault.
+public fun role(proposer_cap: &AdminProposerCap): u8 { proposer_cap.role }
 
 public fun core_pause_caps(self: &AdminLock): VecSet<ID> { self.core_pause_caps }
 
@@ -335,7 +335,7 @@ public fun proposal<Action: copy + drop + store>(
 
 // === Public Functions ===
 /// Takes in the admin caps and checks the live registries against the
-/// install plan. Returns the spot, margin and vault `ProposerCap`s. The same
+/// install plan. Returns the spot, margin and vault `AdminProposerCap`s. The same
 /// transaction deposits every `MarginPoolCap` and `MaintainerCap`, then calls
 /// `finish_install`.
 public fun install(
@@ -356,7 +356,7 @@ public fun install(
     margin_admin_cap: MarginAdminCap,
     liquidation_admin_cap: LiquidationAdminCap,
     ctx: &mut TxContext,
-): (ProposerCap, ProposerCap, ProposerCap) {
+): (AdminProposerCap, AdminProposerCap, AdminProposerCap) {
     // Checks on chain that each `UpgradeCap` controls the package it's named
     // for. Its native needs packages published on chain, so unit tests call
     // `install_unchecked`.
@@ -443,10 +443,10 @@ public fun finish_install(
     self.installed = true;
 }
 
-/// Cancels a pending proposal. Only the `ProposerCap` that made it.
+/// Cancels a pending proposal. Only the `AdminProposerCap` that made it.
 public fun cancel<Action: copy + drop + store>(
     self: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     proposal_id: u64,
 ) {
     self.assert_active();
@@ -481,8 +481,8 @@ public fun drop_pending_margin_enables(
 }
 
 /// Switches the lock to this package version after an upgrade of the lock.
-/// Only the upgrade lock's `ProposerCap` for this package's own
-/// `UpgradeCap`, and only upward.
+/// Only the `UpgradeProposerCap` for this package's own `UpgradeCap`, and
+/// only upward.
 public fun migrate(
     self: &mut AdminLock,
     upgrade_locks: &UpgradeLocks,
@@ -515,7 +515,7 @@ public(package) fun assert_active(self: &AdminLock) {
 
 /// Aborts unless the lock is active and `proposer_cap` is the current one
 /// for `role`.
-public(package) fun assert_proposer(self: &AdminLock, proposer_cap: &ProposerCap, role: u8) {
+public(package) fun assert_proposer(self: &AdminLock, proposer_cap: &AdminProposerCap, role: u8) {
     self.assert_active();
     assert!(
         proposer_cap.role == role
@@ -657,7 +657,7 @@ public(package) fun remove_margin_pause_cap(self: &mut AdminLock, pause_cap_id: 
 /// instant action's event. `object_id` is the object it changes, when there is one.
 public(package) fun instant(
     self: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     role: u8,
     action: vector<u8>,
     object_id: Option<ID>,
@@ -692,7 +692,7 @@ public(package) fun bump(self: &mut AdminLock, key: CounterKey) {
 /// Stores a 48h proposal that records the counters of the settings it changes.
 public(package) fun propose<Action: copy + drop + store>(
     self: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     role: u8,
     keys: vector<CounterKey>,
     action: Action,
@@ -704,7 +704,7 @@ public(package) fun propose<Action: copy + drop + store>(
 
 public(package) fun propose_with_ready<Action: copy + drop + store>(
     self: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     role: u8,
     keys: vector<CounterKey>,
     action: Action,
@@ -817,7 +817,7 @@ public(package) fun install_unchecked(
     margin_admin_cap: MarginAdminCap,
     liquidation_admin_cap: LiquidationAdminCap,
     ctx: &mut TxContext,
-): (ProposerCap, ProposerCap, ProposerCap) {
+): (AdminProposerCap, AdminProposerCap, AdminProposerCap) {
     assert!(self.version == current_version!(), EVersionNotCurrent);
     assert!(self.fast_paths.is_empty(), EAlreadyInstalled);
 
@@ -881,9 +881,9 @@ public(package) fun install_unchecked(
     dof::add(&mut self.id, MarginAdminKey(), margin_admin_cap);
     dof::add(&mut self.id, LiquidationAdminKey(), liquidation_admin_cap);
 
-    let spot = ProposerCap { id: object::new(ctx), role: spot_role!() };
-    let margin = ProposerCap { id: object::new(ctx), role: margin_role!() };
-    let vault = ProposerCap { id: object::new(ctx), role: vault_role!() };
+    let spot = AdminProposerCap { id: object::new(ctx), role: spot_role!() };
+    let margin = AdminProposerCap { id: object::new(ctx), role: margin_role!() };
+    let vault = AdminProposerCap { id: object::new(ctx), role: vault_role!() };
     self.proposer_cap_ids = vector[object::id(&spot), object::id(&margin), object::id(&vault)];
     event::emit(LockInstalledEvent {
         lock_id: object::id(self),
