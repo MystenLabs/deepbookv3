@@ -96,7 +96,7 @@ The lock keeps its own version number, and every action checks it. After an upgr
 
 ## Events
 
-The lock emits `LockInstalledEvent`, `ProposedEvent` (with the full action), `ExecutedEvent`, `CancelledEvent`, `InstantActionEvent` (naming the action and the object it changed), `EnablesDroppedEvent` and `LockMigratedEvent`, each carrying the lock's id. DeepBook's own functions emit their usual events as well.
+The lock emits `LockInstalledEvent`, `ProposedEvent` (with the full action), `ExecutedEvent`, `CancelledEvent`, `InstantActionEvent` (naming the action and the object it changed), `PauseCapMintedEvent` (the new cap's id and recipient), `EnablesDroppedEvent` and `LockMigratedEvent`, each carrying the lock's id. DeepBook's own functions emit their usual events as well. An instant action's values, such as a new treasury address, are arguments of its transaction.
 
 ## Testing
 
