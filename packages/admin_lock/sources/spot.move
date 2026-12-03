@@ -11,7 +11,7 @@
 module admin_lock::spot;
 
 use admin_lock::admin_lock::{Self, AdminLock, AdminProposerCap};
-use deepbook::{constants, pool::{Self, Pool}, registry::Registry};
+use deepbook::{constants, pool::{Self, Pool}, registry::{Registry, DeepbookCorePauseCap}};
 use sui::clock::Clock;
 use upgrade_lock::upgrade_lock::UpgradeLocks;
 
@@ -34,6 +34,9 @@ macro fun app_kind(): u8 { 10 }
 macro fun tick_size_kind(): u8 { 11 }
 
 macro fun lot_size_kind(): u8 { 12 }
+
+/// Bumped by every core pause cap revoke, so a revoke voids pending 48h revokes.
+macro fun pause_cap_kind(): u8 { 13 }
 
 /// The smallest lot size a new pool can have.
 macro fun min_lot_size(): u64 { 1000 }
@@ -73,8 +76,8 @@ public struct RaiseMinSize<phantom BaseAsset, phantom QuoteAsset> has copy, drop
 
 // === Instant Functions ===
 /// Revokes a core pause cap at once, unless it's the last one. The last one
-/// goes through `propose_revoke_pause_cap`, so core never loses its last pause
-/// cap without 48h notice.
+/// goes through `propose_revoke_pause_cap`, and every revoke voids pending
+/// 48h revokes, so core never loses its last pause cap without 48h notice.
 public fun revoke_pause_cap(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -86,6 +89,7 @@ public fun revoke_pause_cap(
     assert!(lock.core_pause_caps().length() > 1, ELastPauseCap);
     registry.revoke_pause_cap(lock.deepbook_admin_cap(), pause_cap_id);
     lock.remove_core_pause_cap(pause_cap_id, clock);
+    lock.bump(admin_lock::type_key<DeepbookCorePauseCap>(pause_cap_kind!()));
 }
 
 public fun deauthorize_app<App: drop>(
@@ -394,7 +398,8 @@ public fun execute_mint_pause_cap(
 }
 
 /// Proposes revoking a core pause cap, including the last one, which
-/// `revoke_pause_cap` refuses.
+/// `revoke_pause_cap` refuses. Any other core pause cap revoke before it runs
+/// voids it.
 public fun propose_revoke_pause_cap(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -402,7 +407,13 @@ public fun propose_revoke_pause_cap(
     clock: &Clock,
 ): u64 {
     assert!(lock.core_pause_caps().contains(&pause_cap_id), ENotPauseCap);
-    lock.propose(proposer_cap, role!(), vector[], RevokePauseCap { pause_cap_id }, clock)
+    lock.propose(
+        proposer_cap,
+        role!(),
+        vector[admin_lock::type_key<DeepbookCorePauseCap>(pause_cap_kind!())],
+        RevokePauseCap { pause_cap_id },
+        clock,
+    )
 }
 
 public fun execute_revoke_pause_cap(
@@ -414,6 +425,7 @@ public fun execute_revoke_pause_cap(
     let RevokePauseCap { pause_cap_id } = lock.take<RevokePauseCap>(proposal_id, clock);
     registry.revoke_pause_cap(lock.deepbook_admin_cap(), pause_cap_id);
     lock.remove_core_pause_cap(pause_cap_id, clock);
+    lock.bump(admin_lock::type_key<DeepbookCorePauseCap>(pause_cap_kind!()));
 }
 
 /// Proposes a larger tick size. A smaller one is `lower_tick_size`.

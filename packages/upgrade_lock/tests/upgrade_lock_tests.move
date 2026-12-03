@@ -825,7 +825,7 @@ fun lock_after_burning_own_cap_aborts() {
     abort 999
 }
 
-// === Stale ProposerCaps on the other proposer actions ===
+// === Stale UpgradeProposerCaps on the other proposer actions ===
 
 #[test, expected_failure(abort_code = upgrade_lock::EInvalidProposerCap)]
 fun propose_release_with_a_stale_proposer_cap_aborts() {

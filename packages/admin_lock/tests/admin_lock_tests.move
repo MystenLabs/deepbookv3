@@ -394,6 +394,23 @@ fun install_with_other_pause_caps_aborts() {
         ids.own_cap(),
         ids.vault_cap(),
         vector[core_version()],
+        vector[ids.margin_pause_cap()],
+        vector[margin_version()],
+        vector[ids.margin_pause_cap()],
+    );
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::ENoPauseCaps)]
+fun install_with_no_pause_caps_aborts() {
+    let (mut scenario, _clock, ids, staged) = test_env::stage();
+    let (_caps, _install_cap, _maintainer_cap) = install_plan(
+        &mut scenario,
+        &ids,
+        staged,
+        ids.own_cap(),
+        ids.vault_cap(),
+        vector[core_version()],
         vector[],
         vector[margin_version()],
         vector[ids.margin_pause_cap()],
