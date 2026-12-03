@@ -32,6 +32,8 @@ use upgrade_lock::upgrade_lock::{
 };
 
 const PUBLISHER: address = @0x37F187;
+// Holds the second pause cap that `mint_second_*_pause_cap` adds.
+const SECOND_PAUSE_HOLDER: address = @0x5EC0;
 // The DeepBook caps' packages. `install_unchecked` skips the on-chain
 // package check, and a cap for package 0x0 can't be upgraded in a unit test.
 const CORE_PACKAGE: address = @0xC0DE;
@@ -455,6 +457,38 @@ public fun upgrade_cap(
     propose_cap_upgrade(upgrade_locks, proposer, clock);
     clock.increment_for_testing(upgrade_lock::delay_ms());
     run_cap_upgrade(upgrade_locks, cap_id, clock);
+}
+
+/// Mints a second core pause cap through the lock's 48h path, so the setup's
+/// one isn't the last. Moves the clock 48h.
+public fun mint_second_core_pause_cap(
+    lock: &mut AdminLock,
+    registry: &mut Registry,
+    caps: &Caps,
+    clock: &mut Clock,
+    ctx: &mut TxContext,
+) {
+    let proposal_id = spot::propose_mint_pause_cap(lock, &caps.spot, SECOND_PAUSE_HOLDER, clock);
+    clock.increment_for_testing(admin_lock::delay_ms());
+    spot::execute_mint_pause_cap(lock, registry, proposal_id, clock, ctx);
+}
+
+/// The margin twin of `mint_second_core_pause_cap`.
+public fun mint_second_margin_pause_cap(
+    lock: &mut AdminLock,
+    margin_registry: &mut MarginRegistry,
+    caps: &Caps,
+    clock: &mut Clock,
+    ctx: &mut TxContext,
+) {
+    let proposal_id = margin::propose_mint_pause_cap(
+        lock,
+        &caps.margin,
+        SECOND_PAUSE_HOLDER,
+        clock,
+    );
+    clock.increment_for_testing(admin_lock::delay_ms());
+    margin::execute_mint_pause_cap(lock, margin_registry, proposal_id, clock, ctx);
 }
 
 /// Returns every shared object, destroys the rest and ends the scenario.
