@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// DeepBook spot actions on the lock's `DeepbookAdminCap`, for the spot
-/// `AdminProposerCap`. Instant actions revoke pause caps, deauthorize apps, lower
-/// tick and lot sizes, unregister pools, create pools that aren't whitelisted,
-/// and set the stablecoin list, EWMA, the treasury address and the balance
-/// manager map. Turning a version or an app on, creating a whitelisted pool,
-/// minting a pause cap and raising a size are 48h proposals that anyone can
-/// run once they mature.
+/// `AdminProposerCap`. Instant actions revoke pause caps other than the last
+/// one, deauthorize apps, lower tick and lot sizes, unregister pools, create
+/// pools that aren't whitelisted, and set the stablecoin list, EWMA, the
+/// treasury address and the balance manager map. Turning a version or an app
+/// on, creating a whitelisted pool, minting a pause cap, revoking the last one
+/// and raising a size are 48h proposals that anyone can run once they mature.
 module admin_lock::spot;
 
 use admin_lock::admin_lock::{Self, AdminLock, AdminProposerCap};
@@ -22,6 +22,8 @@ const ENotSmaller: u64 = 3;
 const ELotSizeTooSmall: u64 = 4;
 const ENotLarger: u64 = 5;
 const EWrongPool: u64 = 6;
+const ELastPauseCap: u64 = 7;
+const ENotPauseCap: u64 = 8;
 
 // === Constants ===
 macro fun role(): u8 { admin_lock::spot_role!() }
@@ -54,6 +56,10 @@ public struct MintPauseCap has copy, drop, store {
     recipient: address,
 }
 
+public struct RevokePauseCap has copy, drop, store {
+    pause_cap_id: ID,
+}
+
 public struct RaiseTickSize<phantom BaseAsset, phantom QuoteAsset> has copy, drop, store {
     pool_id: ID,
     tick_size: u64,
@@ -66,6 +72,9 @@ public struct RaiseMinSize<phantom BaseAsset, phantom QuoteAsset> has copy, drop
 }
 
 // === Instant Functions ===
+/// Revokes a core pause cap at once, unless it's the last one. The last one
+/// goes through `propose_revoke_pause_cap`, so core never loses its last pause
+/// cap without 48h notice.
 public fun revoke_pause_cap(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -74,6 +83,7 @@ public fun revoke_pause_cap(
     clock: &Clock,
 ) {
     lock.instant(proposer_cap, role!(), b"revoke_pause_cap", option::some(pause_cap_id));
+    assert!(lock.core_pause_caps().length() > 1, ELastPauseCap);
     registry.revoke_pause_cap(lock.deepbook_admin_cap(), pause_cap_id);
     lock.remove_core_pause_cap(pause_cap_id, clock);
 }
@@ -381,6 +391,29 @@ public fun execute_mint_pause_cap(
     let pause_cap = registry.mint_pause_cap(lock.deepbook_admin_cap(), ctx);
     lock.add_core_pause_cap(object::id(&pause_cap));
     transfer::public_transfer(pause_cap, recipient);
+}
+
+/// Proposes revoking a core pause cap, including the last one, which
+/// `revoke_pause_cap` refuses.
+public fun propose_revoke_pause_cap(
+    lock: &mut AdminLock,
+    proposer_cap: &AdminProposerCap,
+    pause_cap_id: ID,
+    clock: &Clock,
+): u64 {
+    assert!(lock.core_pause_caps().contains(&pause_cap_id), ENotPauseCap);
+    lock.propose(proposer_cap, role!(), vector[], RevokePauseCap { pause_cap_id }, clock)
+}
+
+public fun execute_revoke_pause_cap(
+    lock: &mut AdminLock,
+    registry: &mut Registry,
+    proposal_id: u64,
+    clock: &Clock,
+) {
+    let RevokePauseCap { pause_cap_id } = lock.take<RevokePauseCap>(proposal_id, clock);
+    registry.revoke_pause_cap(lock.deepbook_admin_cap(), pause_cap_id);
+    lock.remove_core_pause_cap(pause_cap_id, clock);
 }
 
 /// Proposes a larger tick size. A smaller one is `lower_tick_size`.

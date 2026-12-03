@@ -5,8 +5,8 @@
 /// and `MaintainerCap`s, for the margin `AdminProposerCap`. Instant actions only
 /// close pairs, stop lending, tighten limits, move protocol money or set up
 /// things that stay off. Everything that opens a pair, changes risk, rates or
-/// oracles, or loosens a limit is a 48h proposal that anyone can run once it
-/// matures.
+/// oracles, loosens a limit or revokes the last pause cap is a 48h proposal
+/// that anyone can run once it matures.
 module admin_lock::margin;
 
 use admin_lock::admin_lock::{Self, AdminLock, InstallCap, AdminProposerCap};
@@ -36,6 +36,8 @@ const ENotTighter: u64 = 11;
 const ENotLooser: u64 = 12;
 const EConfigExists: u64 = 13;
 const ENoConfig: u64 = 14;
+const ELastPauseCap: u64 = 15;
+const ENotPauseCap: u64 = 16;
 
 // === Constants ===
 macro fun role(): u8 { admin_lock::margin_role!() }
@@ -143,7 +145,14 @@ public struct MintPauseCap has copy, drop, store {
     recipient: address,
 }
 
+public struct RevokePauseCap has copy, drop, store {
+    pause_cap_id: ID,
+}
+
 // === Instant Functions ===
+/// Revokes a margin pause cap at once, unless it's the last one. The last one
+/// goes through `propose_revoke_pause_cap`, so margin never loses its last
+/// pause cap without 48h notice.
 public fun revoke_pause_cap(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -152,6 +161,7 @@ public fun revoke_pause_cap(
     clock: &Clock,
 ) {
     lock.instant(proposer_cap, role!(), b"revoke_pause_cap", option::some(pause_cap_id));
+    assert!(lock.margin_pause_caps().length() > 1, ELastPauseCap);
     registry.revoke_pause_cap(lock.margin_admin_cap(), clock, pause_cap_id);
     lock.remove_margin_pause_cap(pause_cap_id, clock);
 }
@@ -1022,6 +1032,29 @@ public fun execute_mint_pause_cap(
     let pause_cap = registry.mint_pause_cap(lock.margin_admin_cap(), clock, ctx);
     lock.add_margin_pause_cap(object::id(&pause_cap));
     transfer::public_transfer(pause_cap, recipient);
+}
+
+/// Proposes revoking a margin pause cap, including the last one, which
+/// `revoke_pause_cap` refuses.
+public fun propose_revoke_pause_cap(
+    lock: &mut AdminLock,
+    proposer_cap: &AdminProposerCap,
+    pause_cap_id: ID,
+    clock: &Clock,
+): u64 {
+    assert!(lock.margin_pause_caps().contains(&pause_cap_id), ENotPauseCap);
+    lock.propose(proposer_cap, role!(), vector[], RevokePauseCap { pause_cap_id }, clock)
+}
+
+public fun execute_revoke_pause_cap(
+    lock: &mut AdminLock,
+    registry: &mut MarginRegistry,
+    proposal_id: u64,
+    clock: &Clock,
+) {
+    let RevokePauseCap { pause_cap_id } = lock.take<RevokePauseCap>(proposal_id, clock);
+    registry.revoke_pause_cap(lock.margin_admin_cap(), clock, pause_cap_id);
+    lock.remove_margin_pause_cap(pause_cap_id, clock);
 }
 
 // === Private Functions ===
