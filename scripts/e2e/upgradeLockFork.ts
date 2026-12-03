@@ -12,6 +12,7 @@
 // Nothing is sent to Mainnet.
 //
 // It builds this branch's upgrade lock, core and margin, publishes the lock,
+// checks that its install refuses a cap that isn't fresh or isn't its own,
 // locks the real core and margin `UpgradeCap`s as the address that owns them,
 // and then:
 //   1. Upgrades core through the lock. Running it before the delay, with a
@@ -64,6 +65,8 @@ const EXECUTOR_FUNDING = 10_000_000_000n;
 // upgrade_lock's abort codes.
 const E = {
   versionNotCurrent: 1,
+  notOwnPackage: 2,
+  ownCapNotFresh: 3,
   invalidProposerCap: 5,
   noPendingAction: 8,
   notReady: 9,
@@ -73,6 +76,12 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const work = mkdtempSync(join(tmpdir(), "upgrade-lock-e2e-"));
 
 type Build = { modules: string[]; dependencies: string[]; digest: number[] };
+type Published = {
+  pkg: string;
+  locks: string;
+  installCap: string;
+  ownCap: string;
+};
 type Lock = { pkg: string; locks: string; ownCap: string; ownPc: string };
 type Outcome =
   | { ok: true; tx: any }
@@ -417,7 +426,7 @@ async function lockedCap(lock: Lock, capId: string) {
 
 // === Transactions ===
 
-async function publishLock(name: string, owner: string): Promise<Lock> {
+async function publishLock(name: string, owner: string): Promise<Published> {
   const publish = new Transaction();
   const upgradeCap = publish.publish({
     modules: lockBuild.modules,
@@ -438,23 +447,38 @@ async function publishLock(name: string, owner: string): Promise<Lock> {
     created(published, "::package::UpgradeCap"),
     "UpgradeCap",
   );
+  return { pkg, locks, installCap, ownCap };
+}
 
-  // Sui can't call a package in the transaction that publishes it.
+// Sui can't call a package in the transaction that publishes it, so the
+// install is its own transaction.
+function installTx(lock: Published, cap: string, owner: string) {
   const install = new Transaction();
   const ownPc = install.moveCall({
-    target: `${pkg}::upgrade_lock::install`,
+    target: `${lock.pkg}::upgrade_lock::install`,
     arguments: [
-      install.object(locks),
-      install.object(installCap),
-      install.object(ownCap),
+      install.object(lock.locks),
+      install.object(lock.installCap),
+      install.object(cap),
     ],
   });
   install.transferObjects([ownPc], owner);
-  const installed = expectOk(`install lock ${name}`, await run(install, owner));
+  return install;
+}
+
+async function installLock(
+  name: string,
+  lock: Published,
+  owner: string,
+): Promise<Lock> {
+  const installed = expectOk(
+    `install lock ${name}`,
+    await run(installTx(lock, lock.ownCap, owner), owner),
+  );
   return {
-    pkg,
-    locks,
-    ownCap,
+    pkg: lock.pkg,
+    locks: lock.locks,
+    ownCap: lock.ownCap,
     ownPc: single(
       created(installed, "::upgrade_lock::UpgradeProposerCap"),
       "UpgradeProposerCap",
@@ -574,7 +598,19 @@ async function main() {
     expectOk("fund the executor", await run(fund, operator));
 
     console.log("\n1. Core upgrade through lock A");
-    const a = await publishLock("A", operator);
+    const publishedA = await publishLock("A", operator);
+    const publishedB = await publishLock("B", operator);
+    expectAbort(
+      "install lock A with core's cap, which isn't fresh",
+      await run(installTx(publishedA, coreCap, operator), operator),
+      E.ownCapNotFresh,
+    );
+    expectAbort(
+      "install lock A with lock B's fresh cap",
+      await run(installTx(publishedA, publishedB.ownCap, operator), operator),
+      E.notOwnPackage,
+    );
+    const a = await installLock("A", publishedA, operator);
     for (const cap of [coreCap, marginCap]) {
       const lock = new Transaction();
       const pc = lock.moveCall({
@@ -630,7 +666,7 @@ async function main() {
     );
 
     console.log("\n2. Release the margin cap to lock B, which upgrades margin");
-    const b = await publishLock("B", operator);
+    const b = await installLock("B", publishedB, operator);
     const margin = await lockedCap(a, marginCap);
     const proposeRelease = new Transaction();
     proposeRelease.moveCall({

@@ -68,4 +68,4 @@ The unit tests can't run a real upgrade, where Sui checks the package against th
 cd scripts && SUI_FORK_BIN=/path/to/sui-fork pnpm tsx e2e/upgradeLockFork.ts
 ```
 
-It locks the real core and margin `UpgradeCap`s, upgrades core through the lock, releases the margin cap to a second lock that takes it in with `receive` and upgrades margin, upgrades the lock itself and runs `migrate`, and reads `cap_original_package`. It also checks that running an upgrade before the delay, with a package that doesn't match the digest, or a second time fails. It needs network access to Mainnet, so it doesn't run in CI.
+It locks the real core and margin `UpgradeCap`s, upgrades core through the lock, releases the margin cap to a second lock that takes it in with `receive` and upgrades margin, upgrades the lock itself and runs `migrate`, and reads `cap_original_package`. It also checks that the install refuses a cap that isn't fresh or isn't the lock's own, and that running an upgrade before the delay, with a package that doesn't match the digest, or a second time fails. It needs network access to Mainnet, so it doesn't run in CI.
