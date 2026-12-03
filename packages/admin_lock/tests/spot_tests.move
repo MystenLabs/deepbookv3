@@ -6,7 +6,12 @@
 #[test_only]
 module admin_lock::spot_tests;
 
-use admin_lock::{admin_lock::{Self, InstantActionEvent, PauseCapMintedEvent}, spot, test_env};
+use admin_lock::{
+    admin_lock::{Self, InstantActionEvent, PauseCapMintedEvent},
+    margin,
+    spot,
+    test_env
+};
 use deepbook::{pool::{Self, Pool}, registry::{Self, DeepbookCorePauseCap}};
 use deepbook_margin::test_constants::{BTC, SUI, USDC};
 use std::{type_name, unit_test::assert_eq};
@@ -29,6 +34,8 @@ const SMALLER_MIN_SIZE: u64 = 1_000;
 const LARGER_MIN_SIZE: u64 = 100_000;
 const TREASURY: address = @0x7EA5;
 const RECIPIENT: address = @0xBEEF;
+// `PauseCapMintedEvent`'s package for core.
+const CORE: u8 = 0;
 // Within DeepBook's EWMA bounds.
 const EWMA_ALPHA: u64 = 1_000_000;
 const EWMA_Z_SCORE: u64 = 2_000_000_000;
@@ -473,6 +480,77 @@ fun revoke_last_pause_cap_one_ms_early_aborts() {
     abort 999
 }
 
+#[test, expected_failure(abort_code = admin_lock::ESettingChanged)]
+fun instant_revoke_voids_a_pending_48h_revoke() {
+    // With two caps, a 48h revoke of the first is pending when the second is
+    // revoked at once. Running the first would now remove the last cap.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, _margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let second = test_env::mint_second_core_pause_cap(
+        &mut lock,
+        &mut registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
+    );
+    let proposal_id = spot::propose_revoke_pause_cap(
+        &mut lock,
+        caps.spot(),
+        ids.core_pause_cap(),
+        &clock,
+    );
+    spot::revoke_pause_cap(&mut lock, caps.spot(), &mut registry, second, &clock);
+    clock.increment_for_testing(DELAY_MS);
+    spot::execute_revoke_pause_cap(&mut lock, &mut registry, proposal_id, &clock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::ESettingChanged)]
+fun one_48h_revoke_voids_another() {
+    // Both caps are proposed for revoke together. The first to run voids the
+    // second, which then needs its own 48h proposal as the last cap.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, _margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let second = test_env::mint_second_core_pause_cap(
+        &mut lock,
+        &mut registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
+    );
+    let first_id = spot::propose_revoke_pause_cap(
+        &mut lock,
+        caps.spot(),
+        ids.core_pause_cap(),
+        &clock,
+    );
+    let second_id = spot::propose_revoke_pause_cap(&mut lock, caps.spot(), second, &clock);
+    clock.increment_for_testing(DELAY_MS);
+    spot::execute_revoke_pause_cap(&mut lock, &mut registry, first_id, &clock);
+    spot::execute_revoke_pause_cap(&mut lock, &mut registry, second_id, &clock);
+    abort 999
+}
+
+#[test, expected_failure(abort_code = admin_lock::ENoProposal)]
+fun spot_execute_doesnt_run_a_margin_proposal() {
+    // Spot and margin both define `MintPauseCap`, as different types.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, mut registry, _margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let proposal_id = margin::propose_mint_pause_cap(&mut lock, caps.margin(), RECIPIENT, &clock);
+    clock.increment_for_testing(DELAY_MS);
+    spot::execute_mint_pause_cap(&mut lock, &mut registry, proposal_id, &clock, scenario.ctx());
+    abort 999
+}
+
 #[test, expected_failure(abort_code = spot::ENotPauseCap)]
 fun propose_revoke_of_a_margin_pause_cap_aborts() {
     let (scenario, clock, ids, caps) = test_env::setup();
@@ -492,9 +570,10 @@ fun mint_pause_cap_goes_to_the_proposed_recipient() {
     scenario.next_tx(test_env::publisher());
     let pause_cap = scenario.take_from_address<DeepbookCorePauseCap>(RECIPIENT);
     let pause_cap_id = object::id(&pause_cap);
-    // The event's fields in order: lock id, package 0 (core), cap id, recipient.
+    // The event's fields in order: lock id, package, cap id, recipient.
     let mut expected = bcs::to_bytes(&ids.lock());
-    expected.append(bcs::to_bytes(&0u8));
+    let package = CORE;
+    expected.append(bcs::to_bytes(&package));
     expected.append(bcs::to_bytes(&pause_cap_id));
     let recipient = RECIPIENT;
     expected.append(bcs::to_bytes(&recipient));
