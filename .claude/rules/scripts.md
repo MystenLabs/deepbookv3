@@ -9,7 +9,7 @@ paths:
 
 ## What lives here
 
-`scripts/` holds only the **protocol package-upgrade** transactions and a couple of SDK examples:
+`scripts/` holds the **protocol package-upgrade** transactions, a couple of SDK examples and the upgrade lock's end-to-end fork run:
 
 - `scripts/transactions/mainPackageUpgrade.ts`, `marginPackageUpgrade.ts`, `vaultPackageUpgrade.ts`, `accountPackageUpgrade.ts`, `predictPackageUpgrade.ts`, `propbookPackageUpgrade.ts`, `predictMathPackageUpgrade.ts`, `predictOrdersPackageUpgrade.ts`, `sessionsPackageUpgrade.ts` — run `sui client upgrade` and serialize an unsigned upgrade tx to `tx/tx-data.txt` for the multisig. One script per package; each has a matching `transaction_type` option in `.github/workflows/deepbookv3-build-tx.yml`.
 - `scripts/transactions/mainPackageUpgradeEnableVersion.ts` — the core upgrade from `mainPackageUpgrade.ts` plus steps 2–3 of the core sequence below (`enable_version` for the new `CURRENT_VERSION`, then `update_pool_allowed_versions` on every pool) in one transaction, simulated before it writes `tx/tx-data.txt`. Its `transaction_type` is `Upgrade Protocol and Enable Version`. It refuses to build unless the UpgradeCap and the core `DeepbookAdminCap` are at one address, every registered pool is among the pools it found by type, and the bytes leave 4 KiB under `max_tx_size_bytes` for the multisig signature.

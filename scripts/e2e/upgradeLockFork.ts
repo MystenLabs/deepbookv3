@@ -4,9 +4,9 @@
 // End-to-end run of the upgrade lock on a local fork of Mainnet.
 //
 // Unit tests can't run a real package upgrade, where Sui checks the package
-// against the digest in the ticket, and can't hand an object to a function
-// as `Receiving`. This script does both on a throwaway fork made by
-// `sui-fork`, which ships in the Sui release tarball. The fork reads Mainnet
+// against the digest in the ticket, and they use stand-in caps instead of
+// core's and margin's. This script runs real upgrades of the real caps on a
+// throwaway fork made by `sui-fork`, which ships in the Sui release tarball. The fork reads Mainnet
 // state on demand, runs transactions as their declared sender without
 // signatures, and can move its clock, so the 48h delay passes in one call.
 // Nothing is sent to Mainnet.
@@ -29,12 +29,13 @@
 //
 // Run from `scripts/`:
 //   SUI_FORK_BIN=/path/to/sui-fork pnpm tsx e2e/upgradeLockFork.ts
-// `SUI_BINARY` picks the sui CLI for the builds (default: `sui` on PATH), and
-// `SUI_FORK_RPC_ADDR` the fork's address (default: a free loopback port). Both
-// binaries need to support Mainnet's current protocol version.
+// `SUI_FORK_BIN` defaults to `sui-fork` on PATH, and `SUI_BINARY` picks the
+// sui CLI for the builds (default: `sui` on PATH). Both need to support
+// Mainnet's current protocol version. `SUI_FORK_RPC_ADDR` sets the fork's
+// address, which must be on 127.0.0.1 (default: a free port there).
 
 import { execFileSync, spawn } from "node:child_process";
-import { type AddressInfo, createServer } from "node:net";
+import { type AddressInfo, connect, createServer } from "node:net";
 import {
   cpSync,
   mkdtempSync,
@@ -201,12 +202,10 @@ async function forkAddress(): Promise<string> {
         Number(requested.slice(requested.lastIndexOf(":") + 1)),
       ]
     : ["127.0.0.1", 0];
-  if (!["127.0.0.1", "localhost"].includes(host)) {
-    throw new Error(
-      `SUI_FORK_RPC_ADDR must be a loopback address, got ${requested}`,
-    );
+  if (host !== "127.0.0.1") {
+    throw new Error(`SUI_FORK_RPC_ADDR must be on 127.0.0.1, got ${requested}`);
   }
-  return new Promise((resolve, reject) => {
+  const free = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once("error", (e: any) =>
       reject(
@@ -218,13 +217,27 @@ async function forkAddress(): Promise<string> {
       ),
     );
     server.listen(port, host, () => {
-      const { port: free } = server.address() as AddressInfo;
-      server.close(() => resolve(`${host}:${free}`));
+      const { port: picked } = server.address() as AddressInfo;
+      server.close(() => resolve(picked));
     });
   });
+  // On macOS a bind can succeed while another process listens on 0.0.0.0, so
+  // also refuse a port where something already answers.
+  const answers = await new Promise<boolean>((resolve) => {
+    const socket = connect({ host, port: free });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+  if (answers) {
+    throw new Error(`${host}:${free} already answers, possibly another fork`);
+  }
+  return `${host}:${free}`;
 }
 
-async function startFork(seed: string): Promise<() => void> {
+async function startFork(seed: string): Promise<() => Promise<void>> {
   const rpcAddr = await forkAddress();
   const logFile = join(work, "fork.log");
   const log = openSync(logFile, "a");
@@ -247,10 +260,24 @@ async function startFork(seed: string): Promise<() => void> {
   child.on("exit", (code) => {
     exited = code ?? -1;
   });
-  const stop = () => {
-    if (exited === null) child.kill("SIGTERM");
+  // Waits for the fork to exit, so its data dir can be removed after.
+  const stop = async () => {
+    if (exited !== null) return;
+    const gone = new Promise<void>((r) => child.once("exit", () => r()));
+    child.kill("SIGTERM");
+    const force = setTimeout(() => child.kill("SIGKILL"), 10_000);
+    await gone;
+    clearTimeout(force);
   };
-  process.once("exit", stop);
+  process.once("exit", () => {
+    if (exited === null) child.kill("SIGKILL");
+  });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      if (exited === null) child.kill("SIGKILL");
+      process.exit(1);
+    });
+  }
 
   client = new SuiGrpcClient({
     network: "mainnet",
@@ -273,7 +300,7 @@ async function startFork(seed: string): Promise<() => void> {
       return stop;
     } catch {
       if (Date.now() > deadline) {
-        stop();
+        await stop();
         throw new Error(`sui-fork not ready after 180s, see ${logFile}`);
       }
       await new Promise((r) => setTimeout(r, 1000));
@@ -823,16 +850,24 @@ async function main() {
 
     console.log(`\nPASS: ${checks} checks`);
   } finally {
-    stop();
+    await stop();
   }
 }
 
+let passed = false;
 try {
   await main();
-  rmSync(work, { recursive: true, force: true });
+  passed = true;
 } catch (e) {
   console.error(
     `\nFAIL: ${e instanceof Error ? e.message : e}\nwork dir kept at ${work}`,
   );
   process.exitCode = 1;
+}
+if (passed) {
+  try {
+    rmSync(work, { recursive: true, force: true });
+  } catch (e) {
+    console.warn(`couldn't remove ${work}: ${e}`);
+  }
 }
