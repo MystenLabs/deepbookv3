@@ -264,8 +264,8 @@ public fun create_margin_pool<Asset>(
     margin_pool_id
 }
 
-/// Registers a pair with risk numbers built here. `new_pool_config` always
-/// stores it off, and opening it is a 48h `propose_enable_deepbook_pool`.
+/// Registers a pair with risk numbers built here, and aborts unless it's
+/// stored off. Opening it is a 48h `propose_enable_deepbook_pool`.
 public fun register_deepbook_pool<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -290,6 +290,11 @@ public fun register_deepbook_pool<BaseAsset, QuoteAsset>(
         pool_liquidation_reward,
     );
     registry.register_deepbook_pool(lock.margin_admin_cap(), pool, pool_config, clock);
+    // `new_pool_config` stores the pair off today, so this only guards a
+    // future margin change. `EPairNotOff` is tested through
+    // `propose_update_risk_params_reduce_only`.
+    let (_, on) = registry.pair_state(pool_id);
+    assert!(!on, EPairNotOff);
     lock.bump(admin_lock::object_key(pair_risk_kind!(), pool_id));
 }
 
