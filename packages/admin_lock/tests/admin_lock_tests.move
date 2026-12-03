@@ -47,7 +47,7 @@ use upgrade_lock::upgrade_lock::{
     Self,
     UpgradeLocks,
     InstallCap as UpgradeInstallCap,
-    ProposerCap as UpgradeProposerCap,
+    UpgradeProposerCap,
 };
 
 // 48h, 6h and 72h in ms.
@@ -177,8 +177,8 @@ fun setup_core_one_behind(): (Scenario, Clock, Ids, Caps) {
 }
 
 /// Sends this package's `UpgradeCap` to a second upgrade lock and back, as a
-/// move between locks would. Returns its new `ProposerCap` in the first lock,
-/// which leaves the one in `caps` stale. Moves the clock 96h.
+/// move between locks would. Returns its new `UpgradeProposerCap` in the first
+/// lock, which leaves the one in `caps` stale. Moves the clock 96h.
 fun round_trip_own_cap(
     scenario: &mut Scenario,
     ids: &Ids,

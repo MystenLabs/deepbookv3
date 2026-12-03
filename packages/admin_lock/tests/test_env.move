@@ -8,7 +8,7 @@
 #[test_only]
 module admin_lock::test_env;
 
-use admin_lock::{admin_lock::{Self, AdminLock, InstallCap, ProposerCap}, margin, spot};
+use admin_lock::{admin_lock::{Self, AdminLock, InstallCap, AdminProposerCap}, margin, spot};
 use deepbook::{
     constants,
     pool::Pool,
@@ -28,7 +28,7 @@ use upgrade_lock::upgrade_lock::{
     Self,
     UpgradeLocks,
     InstallCap as UpgradeInstallCap,
-    ProposerCap as UpgradeProposerCap,
+    UpgradeProposerCap,
 };
 
 const PUBLISHER: address = @0x37F187;
@@ -55,7 +55,7 @@ public struct Ids has copy, drop {
     margin_pause_cap: ID,
 }
 
-/// The upgrade lock's `ProposerCap`s and the two pause caps.
+/// The `UpgradeProposerCap`s and the two pause caps.
 public struct Keys {
     locks_own: UpgradeProposerCap,
     own: UpgradeProposerCap,
@@ -78,9 +78,9 @@ public struct Staged {
 
 /// What the multisig holds after the install.
 public struct Caps {
-    spot: ProposerCap,
-    margin: ProposerCap,
-    vault: ProposerCap,
+    spot: AdminProposerCap,
+    margin: AdminProposerCap,
+    vault: AdminProposerCap,
     keys: Keys,
 }
 
@@ -112,11 +112,11 @@ public fun core_pause_cap(ids: &Ids): ID { ids.core_pause_cap }
 public fun margin_pause_cap(ids: &Ids): ID { ids.margin_pause_cap }
 
 // === Caps ===
-public fun spot(caps: &Caps): &ProposerCap { &caps.spot }
+public fun spot(caps: &Caps): &AdminProposerCap { &caps.spot }
 
-public fun margin(caps: &Caps): &ProposerCap { &caps.margin }
+public fun margin(caps: &Caps): &AdminProposerCap { &caps.margin }
 
-public fun vault(caps: &Caps): &ProposerCap { &caps.vault }
+public fun vault(caps: &Caps): &AdminProposerCap { &caps.vault }
 
 public fun locks_own(caps: &Caps): &UpgradeProposerCap { &caps.keys.locks_own }
 
@@ -163,7 +163,12 @@ public fun unpack(
     (install_cap, deepbook_admin_cap, margin_admin_cap, liquidation_admin_cap, maintainer_cap, keys)
 }
 
-public fun caps(spot: ProposerCap, margin: ProposerCap, vault: ProposerCap, keys: Keys): Caps {
+public fun caps(
+    spot: AdminProposerCap,
+    margin: AdminProposerCap,
+    vault: AdminProposerCap,
+    keys: Keys,
+): Caps {
     Caps { spot, margin, vault, keys }
 }
 

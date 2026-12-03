@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// DeepBook margin actions on the lock's `MarginAdminCap`, `MarginPoolCap`s
-/// and `MaintainerCap`s, for the margin `ProposerCap`. Instant actions only
+/// and `MaintainerCap`s, for the margin `AdminProposerCap`. Instant actions only
 /// close pairs, stop lending, tighten limits, move protocol money or set up
 /// things that stay off. Everything that opens a pair, changes risk, rates or
 /// oracles, or loosens a limit is a 48h proposal that anyone can run once it
 /// matures.
 module admin_lock::margin;
 
-use admin_lock::admin_lock::{Self, AdminLock, InstallCap, ProposerCap};
+use admin_lock::admin_lock::{Self, AdminLock, InstallCap, AdminProposerCap};
 use deepbook::pool::Pool;
 use deepbook_margin::{
     margin_constants,
@@ -146,7 +146,7 @@ public struct MintPauseCap has copy, drop, store {
 // === Instant Functions ===
 public fun revoke_pause_cap(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     pause_cap_id: ID,
     clock: &Clock,
@@ -160,7 +160,7 @@ public fun revoke_pause_cap(
 /// does nothing if the pair is already off.
 public fun disable_deepbook_pool<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     clock: &Clock,
@@ -176,7 +176,7 @@ public fun disable_deepbook_pool<BaseAsset, QuoteAsset>(
 /// call does nothing on an id it doesn't know.
 public fun disable_deepbook_pool_for_loan<Asset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &mut MarginPool<Asset>,
     registry: &MarginRegistry,
     deepbook_pool_id: ID,
@@ -202,7 +202,7 @@ public fun disable_deepbook_pool_for_loan<Asset>(
 /// Mints a `MaintainerCap` that stays inside the lock. Returns its id.
 public fun mint_maintainer_cap(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     clock: &Clock,
     ctx: &mut TxContext,
@@ -217,7 +217,7 @@ public fun mint_maintainer_cap(
 
 public fun revoke_maintainer_cap(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     maintainer_cap_id: ID,
     clock: &Clock,
@@ -233,7 +233,7 @@ public fun revoke_maintainer_cap(
 /// Returns the new margin pool's id.
 public fun create_margin_pool<Asset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     maintainer_cap_id: ID,
     config: ProtocolConfig,
@@ -258,7 +258,7 @@ public fun create_margin_pool<Asset>(
 /// stores it off, and opening it is a 48h `propose_enable_deepbook_pool`.
 public fun register_deepbook_pool<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     min_withdraw_risk_ratio: u64,
@@ -288,7 +288,7 @@ public fun register_deepbook_pool<BaseAsset, QuoteAsset>(
 /// injections and lending abort until a pool is seeded.
 public fun seed_margin_pool<Asset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &mut MarginPool<Asset>,
     registry: &MarginRegistry,
     coin: Coin<Asset>,
@@ -316,7 +316,7 @@ public fun seed_margin_pool_at_install<Asset>(
 /// Protocol money into a seeded pool. It only raises suppliers' value.
 public fun admin_inject_capital<Asset>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &mut MarginPool<Asset>,
     coin: Coin<Asset>,
     clock: &Clock,
@@ -329,7 +329,7 @@ public fun admin_inject_capital<Asset>(
 
 public fun withdraw_protocol_fees<Asset>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &mut MarginPool<Asset>,
     registry: &MarginRegistry,
     clock: &Clock,
@@ -342,7 +342,7 @@ public fun withdraw_protocol_fees<Asset>(
 
 public fun admin_withdraw_default_referral_fees<Asset>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &mut MarginPool<Asset>,
     registry: &MarginRegistry,
     ctx: &mut TxContext,
@@ -363,7 +363,7 @@ public fun admin_withdraw_default_referral_fees<Asset>(
 
 public fun withdraw_maintainer_fees<Asset>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &mut MarginPool<Asset>,
     registry: &MarginRegistry,
     clock: &Clock,
@@ -383,7 +383,7 @@ public fun withdraw_maintainer_fees<Asset>(
 /// Lowers a pair's price tolerance. Raising it is 48h.
 public fun tighten_price_tolerance<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     tolerance: u64,
@@ -399,7 +399,7 @@ public fun tighten_price_tolerance<BaseAsset, QuoteAsset>(
 /// Lowers a pair's max price age. Raising it is 48h.
 public fun tighten_max_price_age<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     max_age_ms: u64,
@@ -415,7 +415,7 @@ public fun tighten_max_price_age<BaseAsset, QuoteAsset>(
 /// Lowers a pair's max order TTL. Raising it is 48h.
 public fun tighten_max_order_ttl<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     max_order_ttl_ms: u64,
@@ -431,7 +431,7 @@ public fun tighten_max_order_ttl<BaseAsset, QuoteAsset>(
 /// Raises the risk ratio opening orders must keep. Lowering it is 48h.
 public fun tighten_min_open_risk_ratio<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     min_open_risk_ratio: u64,
@@ -450,7 +450,7 @@ public fun tighten_min_open_risk_ratio<BaseAsset, QuoteAsset>(
 /// 48h.
 public fun propose_enable_version(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     upgrade_locks: &UpgradeLocks,
     version: u64,
@@ -503,7 +503,7 @@ public fun execute_enable_version(
 /// the risk numbers that go live were public for the full 48h.
 public fun propose_enable_deepbook_pool<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     clock: &Clock,
@@ -545,7 +545,7 @@ public fun execute_enable_deepbook_pool<BaseAsset, QuoteAsset>(
 /// records the pair's risk counter for the same reason as enabling a pair.
 public fun propose_enable_deepbook_pool_for_loan<Asset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &MarginPool<Asset>,
     registry: &MarginRegistry,
     deepbook_pool_id: ID,
@@ -590,7 +590,7 @@ public fun execute_enable_deepbook_pool_for_loan<Asset>(
 
 public fun propose_add_pyth_config(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     setups: vector<CoinTypeData>,
     max_age_secs: u64,
@@ -619,7 +619,7 @@ public fun execute_add_pyth_config(
 
 public fun propose_remove_pyth_config(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     clock: &Clock,
 ): u64 {
@@ -646,7 +646,7 @@ public fun execute_remove_pyth_config(
 
 public fun propose_replace_pyth_config(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     setups: vector<CoinTypeData>,
     max_age_secs: u64,
@@ -682,7 +682,7 @@ public fun execute_replace_pyth_config(
 /// use `propose_update_risk_params_reduce_only`.
 public fun propose_update_risk_params<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     min_withdraw_risk_ratio: u64,
@@ -736,7 +736,7 @@ public fun execute_update_risk_params<BaseAsset, QuoteAsset>(
 /// Proposes new risk numbers for a pair in reduce-only.
 public fun propose_update_risk_params_reduce_only<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     min_withdraw_risk_ratio: u64,
@@ -788,7 +788,7 @@ public fun execute_update_risk_params_reduce_only<BaseAsset, QuoteAsset>(
 
 public fun propose_update_margin_pool_config<Asset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &MarginPool<Asset>,
     margin_pool_config: MarginPoolConfig,
     clock: &Clock,
@@ -825,7 +825,7 @@ public fun execute_update_margin_pool_config<Asset>(
 
 public fun propose_update_interest_params<Asset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     margin_pool: &MarginPool<Asset>,
     interest_config: InterestConfig,
     clock: &Clock,
@@ -862,7 +862,7 @@ public fun execute_update_interest_params<Asset>(
 
 public fun propose_loosen_price_tolerance<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     tolerance: u64,
@@ -896,7 +896,7 @@ public fun execute_loosen_price_tolerance<BaseAsset, QuoteAsset>(
 
 public fun propose_loosen_max_price_age<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     max_age_ms: u64,
@@ -930,7 +930,7 @@ public fun execute_loosen_max_price_age<BaseAsset, QuoteAsset>(
 
 public fun propose_loosen_max_order_ttl<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     max_order_ttl_ms: u64,
@@ -966,7 +966,7 @@ public fun execute_loosen_max_order_ttl<BaseAsset, QuoteAsset>(
 /// margin derives the floor from the pair's liquidation and borrow ratios.
 public fun propose_loosen_min_open_risk_ratio<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &MarginRegistry,
     pool: &Pool<BaseAsset, QuoteAsset>,
     min_open_risk_ratio: u64,
@@ -1004,7 +1004,7 @@ public fun execute_loosen_min_open_risk_ratio<BaseAsset, QuoteAsset>(
 /// Proposes a new margin pause cap for `recipient`, fixed in the proposal.
 public fun propose_mint_pause_cap(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     recipient: address,
     clock: &Clock,
 ): u64 {

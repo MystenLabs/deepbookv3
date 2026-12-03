@@ -4,11 +4,11 @@
 /// Holds `UpgradeCap`s so that every upgrade, release or burn of a locked
 /// package waits 48h after it's announced on chain.
 ///
-/// Each locked cap has one `ProposerCap`, checked by object id, which can
+/// Each locked cap has one `UpgradeProposerCap`, checked by object id, which can
 /// propose and cancel actions on that cap. A proposal matures after
 /// `delay_ms`, and anyone can then run it until `window_ms` later. The lock's
 /// own `UpgradeCap` sits inside it, so changing these rules is itself a 48h
-/// upgrade. Locking a cap needs the `ProposerCap` of the lock's own cap, so
+/// upgrade. Locking a cap needs the `UpgradeProposerCap` of the lock's own cap, so
 /// nobody can fill the lock with unrelated caps.
 ///
 /// An upgrade runs `authorize`, the upgrade and `commit` in one transaction.
@@ -66,8 +66,8 @@ public struct UpgradeLocks has key {
     id: UID,
     /// UpgradeCap id -> UpgradeCap.
     caps: ObjectTable<ID, UpgradeCap>,
-    /// UpgradeCap id -> the id of the one `ProposerCap` that acts on it.
-    /// Removed on release and burn, so the old `ProposerCap` stops working.
+    /// UpgradeCap id -> the id of the one `UpgradeProposerCap` that acts on it.
+    /// Removed on release and burn, so the old `UpgradeProposerCap` stops working.
     proposers: Table<ID, ID>,
     /// The lock's own `UpgradeCap`, set once by `install`.
     own_cap_id: Option<ID>,
@@ -84,7 +84,7 @@ public struct InstallCap has key {
     id: UID,
 }
 
-public struct ProposerCap has key, store {
+public struct UpgradeProposerCap has key, store {
     id: UID,
     upgrade_cap_id: ID,
 }
@@ -189,7 +189,7 @@ public struct LockMigratedEvent has copy, drop {
     to_version: u64,
 }
 
-// The publisher is the multisig that will hold the `ProposerCap`s, so no
+// The publisher is the multisig that will hold the `UpgradeProposerCap`s, so no
 // deployer key ever holds the lock's own cap.
 fun init(ctx: &mut TxContext) {
     transfer::share_object(UpgradeLocks {
@@ -243,14 +243,14 @@ public fun cap_original_package(self: &UpgradeLocks, upgrade_cap_id: ID): ID {
     self.locked_cap(upgrade_cap_id).original_package_id()
 }
 
-/// The id of the one `ProposerCap` that acts on the locked cap.
+/// The id of the one `UpgradeProposerCap` that acts on the locked cap.
 public fun proposer_cap_id(self: &UpgradeLocks, upgrade_cap_id: ID): ID {
     assert!(self.proposers.contains(upgrade_cap_id), ECapNotLocked);
     *self.proposers.borrow(upgrade_cap_id)
 }
 
-/// The `UpgradeCap` a `ProposerCap` acts on.
-public fun upgrade_cap_id(proposer_cap: &ProposerCap): ID { proposer_cap.upgrade_cap_id }
+/// The `UpgradeCap` an `UpgradeProposerCap` acts on.
+public fun upgrade_cap_id(proposer_cap: &UpgradeProposerCap): ID { proposer_cap.upgrade_cap_id }
 
 public fun has_pending(self: &UpgradeLocks, upgrade_cap_id: ID): bool {
     self.id.exists(PendingKey(upgrade_cap_id))
@@ -282,13 +282,13 @@ public fun pending_burn(self: &UpgradeLocks, upgrade_cap_id: ID): u64 {
 
 // === Public Functions ===
 /// Locks the lock's own `UpgradeCap`, fresh from the publish, and returns its
-/// `ProposerCap`. Runs once.
+/// `UpgradeProposerCap`. Runs once.
 public fun install(
     self: &mut UpgradeLocks,
     install_cap: InstallCap,
     own_cap: UpgradeCap,
     ctx: &mut TxContext,
-): ProposerCap {
+): UpgradeProposerCap {
     self.assert_current_version();
     assert!(self.own_cap_id.is_none(), EAlreadyInstalled);
     // An upgrade moves the cap to a new package id, so check the version first:
@@ -311,13 +311,13 @@ public fun install(
     proposer_cap
 }
 
-/// Locks another `UpgradeCap` and returns its `ProposerCap`.
+/// Locks another `UpgradeCap` and returns its `UpgradeProposerCap`.
 public fun lock(
     self: &mut UpgradeLocks,
-    own_proposer_cap: &ProposerCap,
+    own_proposer_cap: &UpgradeProposerCap,
     cap: UpgradeCap,
     ctx: &mut TxContext,
-): ProposerCap {
+): UpgradeProposerCap {
     self.assert_current_version();
     self.assert_own_proposer(own_proposer_cap);
     let upgrade_cap_id = object::id(&cap);
@@ -328,14 +328,14 @@ public fun lock(
 }
 
 /// Takes in an `UpgradeCap` another lock released to this lock's object
-/// address, and returns its new `ProposerCap` to the caller. Anyone can send
-/// an `UpgradeCap` here, so only the lock's own `ProposerCap` can take one in.
+/// address, and returns its new `UpgradeProposerCap` to the caller. Anyone can send
+/// an `UpgradeCap` here, so only the lock's own `UpgradeProposerCap` can take one in.
 public fun receive(
     self: &mut UpgradeLocks,
-    own_proposer_cap: &ProposerCap,
+    own_proposer_cap: &UpgradeProposerCap,
     cap: Receiving<UpgradeCap>,
     ctx: &mut TxContext,
-): ProposerCap {
+): UpgradeProposerCap {
     self.assert_current_version();
     self.assert_own_proposer(own_proposer_cap);
     let cap = transfer::public_receive(&mut self.id, cap);
@@ -360,7 +360,7 @@ public fun receive(
 /// Replaces a lapsed proposal, but aborts while another is pending.
 public fun propose_upgrade(
     self: &mut UpgradeLocks,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &UpgradeProposerCap,
     digest: vector<u8>,
     clock: &Clock,
 ) {
@@ -386,14 +386,14 @@ public fun propose_upgrade(
 /// can't tell which `to` is, so reviewers check it during the 48h.
 public fun propose_release(
     self: &mut UpgradeLocks,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &UpgradeProposerCap,
     to: address,
     clock: &Clock,
 ) {
     self.assert_current_version();
     self.assert_proposer(proposer_cap);
-    // The cap would land back here with its `ProposerCap` already dead, and
-    // only the lock's own `ProposerCap` can take it in, which for the lock's
+    // The cap would land back here with its `UpgradeProposerCap` already dead, and
+    // only the lock's own `UpgradeProposerCap` can take it in, which for the lock's
     // own cap is the one just killed.
     assert!(to != object::id(self).to_address(), EReleaseToSelf);
     let upgrade_cap_id = proposer_cap.upgrade_cap_id;
@@ -410,7 +410,7 @@ public fun propose_release(
 }
 
 /// Proposes making the cap's package immutable.
-public fun propose_burn(self: &mut UpgradeLocks, proposer_cap: &ProposerCap, clock: &Clock) {
+public fun propose_burn(self: &mut UpgradeLocks, proposer_cap: &UpgradeProposerCap, clock: &Clock) {
     self.assert_current_version();
     self.assert_proposer(proposer_cap);
     let upgrade_cap_id = proposer_cap.upgrade_cap_id;
@@ -426,7 +426,7 @@ public fun propose_burn(self: &mut UpgradeLocks, proposer_cap: &ProposerCap, clo
 }
 
 /// Cancels the cap's pending action, matured or not.
-public fun cancel(self: &mut UpgradeLocks, proposer_cap: &ProposerCap) {
+public fun cancel(self: &mut UpgradeLocks, proposer_cap: &UpgradeProposerCap) {
     self.assert_current_version();
     self.assert_proposer(proposer_cap);
     let upgrade_cap_id = proposer_cap.upgrade_cap_id;
@@ -470,7 +470,7 @@ public fun commit(self: &mut UpgradeLocks, receipt: UpgradeReceipt) {
 }
 
 /// Anyone, once the release has matured. Sends the cap to the proposed
-/// address, and its `ProposerCap` stops working here.
+/// address, and its `UpgradeProposerCap` stops working here.
 public fun release(self: &mut UpgradeLocks, upgrade_cap_id: ID, clock: &Clock) {
     self.assert_current_version();
     let key = PendingKey(upgrade_cap_id);
@@ -501,9 +501,9 @@ public fun burn(self: &mut UpgradeLocks, upgrade_cap_id: ID, clock: &Clock) {
 }
 
 /// Switches the lock to this package version, after an upgrade of the lock
-/// itself. Only the lock's own `ProposerCap`, and only upward, so a broken
+/// itself. Only the lock's own `UpgradeProposerCap`, and only upward, so a broken
 /// new version can't be switched on by anyone right after its upgrade.
-public fun migrate(self: &mut UpgradeLocks, own_proposer_cap: &ProposerCap) {
+public fun migrate(self: &mut UpgradeLocks, own_proposer_cap: &UpgradeProposerCap) {
     self.assert_own_proposer(own_proposer_cap);
     let from_version = self.version;
     assert!(from_version < current_version!(), ENotNewerVersion);
@@ -520,12 +520,12 @@ fun assert_current_version(self: &UpgradeLocks) {
     assert!(self.version == current_version!(), EVersionNotCurrent);
 }
 
-fun assert_own_proposer(self: &UpgradeLocks, proposer_cap: &ProposerCap) {
+fun assert_own_proposer(self: &UpgradeLocks, proposer_cap: &UpgradeProposerCap) {
     self.assert_proposer(proposer_cap);
     assert!(self.own_cap_id == option::some(proposer_cap.upgrade_cap_id), EInvalidProposerCap);
 }
 
-fun assert_proposer(self: &UpgradeLocks, proposer_cap: &ProposerCap) {
+fun assert_proposer(self: &UpgradeLocks, proposer_cap: &UpgradeProposerCap) {
     let upgrade_cap_id = proposer_cap.upgrade_cap_id;
     assert!(self.proposers.contains(upgrade_cap_id), EInvalidProposerCap);
     assert!(
@@ -540,9 +540,9 @@ fun own_package_id(): ID {
     object::id_from_address(type_name::original_id<UpgradeLocks>())
 }
 
-fun add_cap(self: &mut UpgradeLocks, cap: UpgradeCap, ctx: &mut TxContext): ProposerCap {
+fun add_cap(self: &mut UpgradeLocks, cap: UpgradeCap, ctx: &mut TxContext): UpgradeProposerCap {
     let upgrade_cap_id = object::id(&cap);
-    let proposer_cap = ProposerCap { id: object::new(ctx), upgrade_cap_id };
+    let proposer_cap = UpgradeProposerCap { id: object::new(ctx), upgrade_cap_id };
     self.proposers.add(upgrade_cap_id, object::id(&proposer_cap));
     self.caps.add(upgrade_cap_id, cap);
     proposer_cap
