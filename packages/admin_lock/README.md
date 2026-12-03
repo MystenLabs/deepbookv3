@@ -7,7 +7,7 @@ It holds core's `DeepbookAdminCap`, margin's `MarginAdminCap` with every `Margin
 ## Objects
 
 - `AdminLock`, shared. Holds the caps, the pending proposals, a counter per setting, its own copy of each registry's pause cap list, the 6h path state for core and margin, and the lock's own version number.
-- `AdminProposerCap`, one per role: spot, margin and vault. Each is checked by object id and acts only through its own module.
+- `AdminProposerCap`, one per role: spot, margin and vault. Each is checked by object id and acts only through its own module. It has `store`, so the holder can move it, for example to a new multisig when rotating signers, and it keeps working. Replacing a lost one takes an upgrade of this package.
 - `InstallCap`, made once by `init` for the publisher and used up by `finish_install`.
 
 ## Install
