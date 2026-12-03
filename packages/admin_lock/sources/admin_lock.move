@@ -211,6 +211,14 @@ public struct InstantActionEvent has copy, drop {
     object_id: Option<ID>,
 }
 
+/// The lock minted a pause cap. `package` is 0 for core and 1 for margin.
+public struct PauseCapMintedEvent has copy, drop {
+    lock_id: ID,
+    package: u8,
+    pause_cap_id: ID,
+    recipient: address,
+}
+
 public struct EnablesDroppedEvent has copy, drop {
     lock_id: ID,
     package: u8,
@@ -633,12 +641,20 @@ public(package) fun add_seed(self: &mut AdminLock, margin_pool_id: ID, supplier_
     dof::add(&mut self.id, SeedKey(margin_pool_id), supplier_cap);
 }
 
-public(package) fun add_core_pause_cap(self: &mut AdminLock, pause_cap_id: ID) {
+/// Records a pause cap the lock minted and emits its id and recipient, which
+/// core's own mint doesn't.
+public(package) fun add_core_pause_cap(self: &mut AdminLock, pause_cap_id: ID, recipient: address) {
     self.core_pause_caps.insert(pause_cap_id);
+    self.emit_pause_cap_minted(core_package!(), pause_cap_id, recipient);
 }
 
-public(package) fun add_margin_pause_cap(self: &mut AdminLock, pause_cap_id: ID) {
+public(package) fun add_margin_pause_cap(
+    self: &mut AdminLock,
+    pause_cap_id: ID,
+    recipient: address,
+) {
     self.margin_pause_caps.insert(pause_cap_id);
+    self.emit_pause_cap_minted(margin_package!(), pause_cap_id, recipient);
 }
 
 /// Records a revoke, which closes every 6h path for the next 48h. The lock's
@@ -909,6 +925,15 @@ fun drop_pending_enables(self: &mut AdminLock, package: u8, version: u64) {
         package,
         version,
         fast_path_closed,
+    });
+}
+
+fun emit_pause_cap_minted(self: &AdminLock, package: u8, pause_cap_id: ID, recipient: address) {
+    event::emit(PauseCapMintedEvent {
+        lock_id: object::id(self),
+        package,
+        pause_cap_id,
+        recipient,
     });
 }
 
