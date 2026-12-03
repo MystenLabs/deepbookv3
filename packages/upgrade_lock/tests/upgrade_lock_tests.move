@@ -15,7 +15,7 @@ use upgrade_lock::upgrade_lock::{
     Self,
     UpgradeLocks,
     InstallCap,
-    ProposerCap,
+    UpgradeProposerCap,
     LockInstalledEvent,
     CapLockedEvent,
     CapReceivedEvent,
@@ -61,8 +61,8 @@ fun publish_lock(scenario: &mut Scenario): ID {
 }
 
 /// Publishes and installs a lock. Returns the scenario, the lock, its own
-/// `ProposerCap` and a clock at `START_MS`.
-fun setup(): (Scenario, UpgradeLocks, ProposerCap, Clock) {
+/// `UpgradeProposerCap` and a clock at `START_MS`.
+fun setup(): (Scenario, UpgradeLocks, UpgradeProposerCap, Clock) {
     let mut scenario = test_scenario::begin(PUBLISHER);
     let lock_id = publish_lock(&mut scenario);
     let mut lock = scenario.take_shared_by_id<UpgradeLocks>(lock_id);
@@ -74,12 +74,12 @@ fun setup(): (Scenario, UpgradeLocks, ProposerCap, Clock) {
     (scenario, lock, own_proposer, clock)
 }
 
-/// Locks a cap for `CORE_PACKAGE`. Returns its id and `ProposerCap`.
+/// Locks a cap for `CORE_PACKAGE`. Returns its id and `UpgradeProposerCap`.
 fun lock_core(
     lock: &mut UpgradeLocks,
-    own_proposer: &ProposerCap,
+    own_proposer: &UpgradeProposerCap,
     scenario: &mut Scenario,
-): (ID, ProposerCap) {
+): (ID, UpgradeProposerCap) {
     let cap = package::test_publish(object::id_from_address(CORE_PACKAGE), scenario.ctx());
     let cap_id = object::id(&cap);
     let proposer = lock.lock(own_proposer, cap, scenario.ctx());
@@ -87,14 +87,18 @@ fun lock_core(
 }
 
 /// Proposes a core release to `NEW_LOCK` and moves the clock to its ready time.
-fun mature_core_release(lock: &mut UpgradeLocks, core_proposer: &ProposerCap, clock: &mut Clock) {
+fun mature_core_release(
+    lock: &mut UpgradeLocks,
+    core_proposer: &UpgradeProposerCap,
+    clock: &mut Clock,
+) {
     lock.propose_release(core_proposer, NEW_LOCK, clock);
     clock.increment_for_testing(DELAY_MS);
 }
 
-/// Publishes and installs a second lock. Returns its id and own `ProposerCap`.
+/// Publishes and installs a second lock. Returns its id and own `UpgradeProposerCap`.
 /// The caller must have returned every other lock it holds.
-fun install_second_lock(scenario: &mut Scenario): (ID, ProposerCap) {
+fun install_second_lock(scenario: &mut Scenario): (ID, UpgradeProposerCap) {
     let lock_id = publish_lock(scenario);
     let mut lock = scenario.take_shared_by_id<UpgradeLocks>(lock_id);
     let own_proposer = lock.install(
@@ -108,16 +112,16 @@ fun install_second_lock(scenario: &mut Scenario): (ID, ProposerCap) {
 }
 
 /// Moves a cap from one lock to another through a matured release and a
-/// receive. Returns the cap's new `ProposerCap` in the receiving lock.
+/// receive. Returns the cap's new `UpgradeProposerCap` in the receiving lock.
 fun move_cap(
     scenario: &mut Scenario,
     from_id: ID,
     to_id: ID,
     cap_id: ID,
-    from_proposer: &ProposerCap,
-    to_own_proposer: &ProposerCap,
+    from_proposer: &UpgradeProposerCap,
+    to_own_proposer: &UpgradeProposerCap,
     clock: &mut Clock,
-): ProposerCap {
+): UpgradeProposerCap {
     let mut from = scenario.take_shared_by_id<UpgradeLocks>(from_id);
     from.propose_release(from_proposer, to_id.to_address(), clock);
     clock.increment_for_testing(DELAY_MS);
@@ -135,13 +139,13 @@ fun move_cap(
     proposer
 }
 
-/// Releases the core cap, then returns its now-dead `ProposerCap`.
+/// Releases the core cap, then returns its now-dead `UpgradeProposerCap`.
 fun stale_core_proposer(
     lock: &mut UpgradeLocks,
-    own_proposer: &ProposerCap,
+    own_proposer: &UpgradeProposerCap,
     clock: &mut Clock,
     scenario: &mut Scenario,
-): ProposerCap {
+): UpgradeProposerCap {
     let (core_cap_id, core_proposer) = lock_core(lock, own_proposer, scenario);
     mature_core_release(lock, &core_proposer, clock);
     lock.release(core_cap_id, clock);
@@ -246,7 +250,7 @@ fun lock_returns_the_new_caps_proposer_cap() {
     scenario.end();
 }
 
-/// Only the lock's own `ProposerCap` can lock caps, not another cap's.
+/// Only the lock's own `UpgradeProposerCap` can lock caps, not another cap's.
 #[test, expected_failure(abort_code = upgrade_lock::EInvalidProposerCap)]
 fun lock_with_another_caps_proposer_cap_aborts() {
     let (mut scenario, mut lock, own_proposer, clock) = setup();
@@ -569,7 +573,7 @@ fun pending_release_with_nothing_pending_aborts() {
 // === Release ===
 
 /// A matured release moves the cap to another lock, which takes it in with
-/// its own `ProposerCap` and hands back a new `ProposerCap` for it.
+/// its own `UpgradeProposerCap` and hands back a new `UpgradeProposerCap` for it.
 #[test]
 fun release_then_receive_moves_the_cap_to_a_new_lock() {
     let (mut scenario, mut lock, own_proposer, mut clock) = setup();
@@ -623,7 +627,7 @@ fun release_sends_the_cap_away() {
 }
 
 /// A release back into the same lock could never be received, because the
-/// release kills the cap's `ProposerCap`, and for the lock's own cap that's
+/// release kills the cap's `UpgradeProposerCap`, and for the lock's own cap that's
 /// the one `receive` needs.
 #[test, expected_failure(abort_code = upgrade_lock::EReleaseToSelf)]
 fun propose_release_to_the_same_lock_aborts() {
@@ -651,7 +655,7 @@ fun proposer_cap_stops_working_after_release() {
     abort 999
 }
 
-/// A cap released away and later received back gets a new `ProposerCap`.
+/// A cap released away and later received back gets a new `UpgradeProposerCap`.
 /// The one it had before leaving stays dead.
 #[test, expected_failure(abort_code = upgrade_lock::EInvalidProposerCap)]
 fun old_proposer_cap_of_a_cap_received_back_aborts() {
