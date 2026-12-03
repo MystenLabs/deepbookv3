@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// Margin liquidation vault actions on the lock's `LiquidationAdminCap`, for
-/// the vault `ProposerCap`. Adding capital, creating a vault and removing a
+/// the vault `AdminProposerCap`. Adding capital, creating a vault and removing a
 /// trader are instant. Withdrawing and adding a trader are 48h proposals that
 /// anyone can run once they mature.
 module admin_lock::vault;
 
-use admin_lock::admin_lock::{Self, AdminLock, ProposerCap};
+use admin_lock::admin_lock::{Self, AdminLock, AdminProposerCap};
 use margin_liquidation::liquidation_vault::{Self, LiquidationVault};
 use sui::{clock::Clock, coin::Coin};
 
@@ -37,7 +37,7 @@ public struct AuthorizeTrader has copy, drop, store {
 // === Instant Functions ===
 public fun deposit<T>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     vault: &mut LiquidationVault,
     coin: Coin<T>,
 ) {
@@ -49,7 +49,7 @@ public fun deposit<T>(
 /// it's funded.
 public fun create_liquidation_vault(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     ctx: &mut TxContext,
 ) {
     lock.instant(proposer_cap, role!(), b"create_liquidation_vault", option::none());
@@ -58,7 +58,7 @@ public fun create_liquidation_vault(
 
 public fun deauthorize_trader(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     vault: &mut LiquidationVault,
     trader: address,
 ) {
@@ -71,7 +71,7 @@ public fun deauthorize_trader(
 // === 48h Functions ===
 public fun propose_withdraw<T>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     vault: &LiquidationVault,
     amount: u64,
     recipient: address,
@@ -103,7 +103,7 @@ public fun execute_withdraw<T>(
 
 public fun propose_authorize_trader(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     vault: &LiquidationVault,
     trader: address,
     clock: &Clock,

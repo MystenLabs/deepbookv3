@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// DeepBook spot actions on the lock's `DeepbookAdminCap`, for the spot
-/// `ProposerCap`. Instant actions revoke pause caps, deauthorize apps, lower
+/// `AdminProposerCap`. Instant actions revoke pause caps, deauthorize apps, lower
 /// tick and lot sizes, unregister pools, create pools that aren't whitelisted,
 /// and set the stablecoin list, EWMA, the treasury address and the balance
 /// manager map. Turning a version or an app on, creating a whitelisted pool,
@@ -10,7 +10,7 @@
 /// run once they mature.
 module admin_lock::spot;
 
-use admin_lock::admin_lock::{Self, AdminLock, ProposerCap};
+use admin_lock::admin_lock::{Self, AdminLock, AdminProposerCap};
 use deepbook::{constants, pool::{Self, Pool}, registry::Registry};
 use sui::clock::Clock;
 use upgrade_lock::upgrade_lock::UpgradeLocks;
@@ -68,7 +68,7 @@ public struct RaiseMinSize<phantom BaseAsset, phantom QuoteAsset> has copy, drop
 // === Instant Functions ===
 public fun revoke_pause_cap(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut Registry,
     pause_cap_id: ID,
     clock: &Clock,
@@ -80,7 +80,7 @@ public fun revoke_pause_cap(
 
 public fun deauthorize_app<App: drop>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut Registry,
 ) {
     lock.instant(proposer_cap, role!(), b"deauthorize_app", option::none());
@@ -91,7 +91,7 @@ public fun deauthorize_app<App: drop>(
 /// Lowers a pool's tick size. Raising it is `propose_raise_tick_size`.
 public fun lower_tick_size<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     pool: &mut Pool<BaseAsset, QuoteAsset>,
     tick_size: u64,
     clock: &Clock,
@@ -109,7 +109,7 @@ public fun lower_tick_size<BaseAsset, QuoteAsset>(
 /// `propose_raise_min_size`.
 public fun lower_lot_size<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     pool: &mut Pool<BaseAsset, QuoteAsset>,
     lot_size: u64,
     min_size: u64,
@@ -130,7 +130,7 @@ public fun lower_lot_size<BaseAsset, QuoteAsset>(
 
 public fun unregister_pool<BaseAsset, QuoteAsset>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     pool: &mut Pool<BaseAsset, QuoteAsset>,
     registry: &mut Registry,
 ) {
@@ -142,7 +142,7 @@ public fun unregister_pool<BaseAsset, QuoteAsset>(
 /// `propose_create_whitelisted_pool`.
 public fun create_pool<BaseAsset, QuoteAsset>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut Registry,
     tick_size: u64,
     lot_size: u64,
@@ -167,7 +167,7 @@ public fun create_pool<BaseAsset, QuoteAsset>(
 
 public fun add_stablecoin<StableCoin>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut Registry,
 ) {
     lock.instant(proposer_cap, role!(), b"add_stablecoin", option::none());
@@ -176,7 +176,7 @@ public fun add_stablecoin<StableCoin>(
 
 public fun remove_stablecoin<StableCoin>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut Registry,
 ) {
     lock.instant(proposer_cap, role!(), b"remove_stablecoin", option::none());
@@ -185,7 +185,7 @@ public fun remove_stablecoin<StableCoin>(
 
 public fun enable_ewma_state<BaseAsset, QuoteAsset>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     pool: &mut Pool<BaseAsset, QuoteAsset>,
     enable: bool,
     clock: &Clock,
@@ -197,7 +197,7 @@ public fun enable_ewma_state<BaseAsset, QuoteAsset>(
 
 public fun set_ewma_params<BaseAsset, QuoteAsset>(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     pool: &mut Pool<BaseAsset, QuoteAsset>,
     alpha: u64,
     z_score_threshold: u64,
@@ -218,7 +218,7 @@ public fun set_ewma_params<BaseAsset, QuoteAsset>(
 
 public fun set_treasury_address(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut Registry,
     treasury_address: address,
 ) {
@@ -228,7 +228,7 @@ public fun set_treasury_address(
 
 public fun init_balance_manager_map(
     lock: &AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &mut Registry,
     ctx: &mut TxContext,
 ) {
@@ -243,7 +243,7 @@ public fun init_balance_manager_map(
 /// otherwise in 48h.
 public fun propose_enable_version(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     registry: &Registry,
     upgrade_locks: &UpgradeLocks,
     version: u64,
@@ -297,7 +297,7 @@ public fun execute_enable_version(
 
 public fun propose_authorize_app<App: drop>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     clock: &Clock,
 ): u64 {
     lock.propose(
@@ -322,7 +322,7 @@ public fun execute_authorize_app<App: drop>(
 
 public fun propose_create_whitelisted_pool<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     tick_size: u64,
     lot_size: u64,
     min_size: u64,
@@ -363,7 +363,7 @@ public fun execute_create_whitelisted_pool<BaseAsset, QuoteAsset>(
 /// Proposes a new core pause cap for `recipient`, fixed in the proposal.
 public fun propose_mint_pause_cap(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     recipient: address,
     clock: &Clock,
 ): u64 {
@@ -386,7 +386,7 @@ public fun execute_mint_pause_cap(
 /// Proposes a larger tick size. A smaller one is `lower_tick_size`.
 public fun propose_raise_tick_size<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     pool: &Pool<BaseAsset, QuoteAsset>,
     tick_size: u64,
     clock: &Clock,
@@ -422,7 +422,7 @@ public fun execute_raise_tick_size<BaseAsset, QuoteAsset>(
 /// so `lot_size` can't be larger than the current one.
 public fun propose_raise_min_size<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
-    proposer_cap: &ProposerCap,
+    proposer_cap: &AdminProposerCap,
     pool: &Pool<BaseAsset, QuoteAsset>,
     lot_size: u64,
     min_size: u64,
