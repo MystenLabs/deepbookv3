@@ -22,8 +22,13 @@ use deepbook_margin::{
     test_helpers
 };
 use margin_liquidation::liquidation_vault::{Self, LiquidationAdminCap};
-use std::{type_name, unit_test::destroy};
-use sui::{clock::{Self, Clock}, package, test_scenario::{Self, Scenario, return_shared}};
+use std::{type_name, unit_test::{assert_eq, destroy}};
+use sui::{
+    clock::{Self, Clock},
+    package,
+    test_scenario::{Self, Scenario, return_shared},
+    vec_set::VecSet
+};
 use upgrade_lock::upgrade_lock::{
     Self,
     UpgradeLocks,
@@ -460,17 +465,19 @@ public fun upgrade_cap(
 }
 
 /// Mints a second core pause cap through the lock's 48h path, so the setup's
-/// one isn't the last. Moves the clock 48h.
+/// one isn't the last, and returns its id. Moves the clock 48h.
 public fun mint_second_core_pause_cap(
     lock: &mut AdminLock,
     registry: &mut Registry,
     caps: &Caps,
     clock: &mut Clock,
     ctx: &mut TxContext,
-) {
+): ID {
+    let before = lock.core_pause_caps();
     let proposal_id = spot::propose_mint_pause_cap(lock, &caps.spot, SECOND_PAUSE_HOLDER, clock);
     clock.increment_for_testing(admin_lock::delay_ms());
     spot::execute_mint_pause_cap(lock, registry, proposal_id, clock, ctx);
+    new_id(before, lock.core_pause_caps())
 }
 
 /// The margin twin of `mint_second_core_pause_cap`.
@@ -480,7 +487,8 @@ public fun mint_second_margin_pause_cap(
     caps: &Caps,
     clock: &mut Clock,
     ctx: &mut TxContext,
-) {
+): ID {
+    let before = lock.margin_pause_caps();
     let proposal_id = margin::propose_mint_pause_cap(
         lock,
         &caps.margin,
@@ -489,6 +497,14 @@ public fun mint_second_margin_pause_cap(
     );
     clock.increment_for_testing(admin_lock::delay_ms());
     margin::execute_mint_pause_cap(lock, margin_registry, proposal_id, clock, ctx);
+    new_id(before, lock.margin_pause_caps())
+}
+
+/// The one id in `after` that isn't in `before`.
+fun new_id(before: VecSet<ID>, after: VecSet<ID>): ID {
+    let added = after.into_keys().filter!(|id| !before.contains(id));
+    assert_eq!(added.length(), 1);
+    added[0]
 }
 
 /// Returns every shared object, destroys the rest and ends the scenario.

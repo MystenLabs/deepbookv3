@@ -59,6 +59,7 @@ const EInvalidPauseCap: u64 = 20;
 const ENotNewerVersion: u64 = 21;
 const ELockNewerThanCode: u64 = 22;
 const EPoolNotSeeded: u64 = 23;
+const ENoPauseCaps: u64 = 24;
 
 // === Constants ===
 /// The package version this code runs as. Bump it in every upgrade of this
@@ -156,8 +157,9 @@ public struct Proposal<Action: copy + drop + store> has drop, store {
     role: u8,
     proposer_cap_id: ID,
     proposed_ms: u64,
-    /// The earliest time it can run: 48h after the proposal, or 6h for a
-    /// re-enable on the 6h path.
+    /// When it can run, as worked out at the proposal: 48h after it, or
+    /// sooner for a re-enable on the 6h path. A re-enable's execute works the
+    /// time out again and can push it later.
     ready_ms: u64,
     snapshots: vector<Snapshot>,
     action: Action,
@@ -598,9 +600,9 @@ public(package) fun counter(self: &AdminLock, key: CounterKey): u64 {
     if (self.counters.contains(key)) *self.counters.borrow(key) else 0
 }
 
-/// The ready time for turning `version` of `package` back on. 6h after
-/// `proposed_ms` when the 6h path applies, but never before 48h after the
-/// last pause cap revoke, and never later than the normal 48h.
+/// The ready time for turning `version` of `package` back on. On the 6h path
+/// it's `min(proposed + 48h, max(proposed + 6h, last revoke + 48h))`, and
+/// otherwise the normal 48h.
 public(package) fun enable_ready_ms(
     self: &AdminLock,
     upgrade_locks: &UpgradeLocks,
@@ -861,6 +863,11 @@ public(package) fun install_unchecked(
     let margin_versions = margin_registry.allowed_versions();
     assert!(same_set(core_versions.keys(), expected_core_versions), EVersionsMismatch);
     assert!(same_set(margin_versions.keys(), expected_margin_versions), EVersionsMismatch);
+    // Without a pause cap nobody could pause or drop a pending enable.
+    assert!(
+        !expected_core_pause_caps.is_empty() && !expected_margin_pause_caps.is_empty(),
+        ENoPauseCaps,
+    );
     assert!(
         same_set(core_registry.allowed_pause_caps().keys(), expected_core_pause_caps),
         EPauseCapsMismatch,

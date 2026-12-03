@@ -55,6 +55,8 @@ const NEW_SUPPLY_CAP: u64 = 2_000_000_000_000_000;
 const NEW_BASE_RATE: u64 = 100_000_000;
 const PYTH_MAX_AGE_SECS: u64 = 30;
 const RECIPIENT: address = @0xBEEF;
+// `PauseCapMintedEvent`'s package for margin.
+const MARGIN: u8 = 1;
 
 fun margin_version(): u64 { test_env::margin_version() }
 
@@ -220,6 +222,61 @@ fun revoke_last_pause_cap_after_48h() {
     // Core's pause cap is untouched.
     assert_eq!(registry.allowed_pause_caps().length(), 1);
     assert_eq!(lock.core_pause_caps().length(), 1);
+    test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
+}
+
+#[test, expected_failure(abort_code = admin_lock::ESettingChanged)]
+fun instant_revoke_voids_a_pending_48h_revoke() {
+    // With two caps, a 48h revoke of the first is pending when the second is
+    // revoked at once. Running the first would now remove the last cap.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, _upgrade_locks, _registry, mut margin_registry) = test_env::take(
+        &scenario,
+        &ids,
+    );
+    let second = test_env::mint_second_margin_pause_cap(
+        &mut lock,
+        &mut margin_registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
+    );
+    let proposal_id = margin::propose_revoke_pause_cap(
+        &mut lock,
+        caps.margin(),
+        ids.margin_pause_cap(),
+        &clock,
+    );
+    margin::revoke_pause_cap(&mut lock, caps.margin(), &mut margin_registry, second, &clock);
+    clock.increment_for_testing(DELAY_MS);
+    margin::execute_revoke_pause_cap(&mut lock, &mut margin_registry, proposal_id, &clock);
+    abort 999
+}
+
+#[test]
+fun revoke_pause_cap_works_during_a_margin_pause() {
+    // Margin's own pause cap list can't be read during a pause, so the lock
+    // checks its copy.
+    let (mut scenario, mut clock, ids, caps) = test_env::setup();
+    let (mut lock, upgrade_locks, registry, mut margin_registry) = test_env::take(&scenario, &ids);
+    test_env::mint_second_margin_pause_cap(
+        &mut lock,
+        &mut margin_registry,
+        &caps,
+        &mut clock,
+        scenario.ctx(),
+    );
+    margin_registry.disable_version_pause_cap(margin_version(), caps.margin_pause());
+    margin::revoke_pause_cap(
+        &mut lock,
+        caps.margin(),
+        &mut margin_registry,
+        ids.margin_pause_cap(),
+        &clock,
+    );
+    assert_eq!(lock.margin_pause_caps().contains(&ids.margin_pause_cap()), false);
+    assert_eq!(lock.margin_pause_caps().length(), 1);
+    assert_eq!(lock.last_revoke_ms(), clock.timestamp_ms());
     test_env::finish(scenario, clock, caps, lock, upgrade_locks, registry, margin_registry);
 }
 
@@ -1998,9 +2055,10 @@ fun mint_pause_cap_goes_to_the_proposed_recipient() {
     scenario.next_tx(test_env::publisher());
     let pause_cap = scenario.take_from_address<MarginPauseCap>(RECIPIENT);
     let pause_cap_id = object::id(&pause_cap);
-    // The event's fields in order: lock id, package 1 (margin), cap id, recipient.
+    // The event's fields in order: lock id, package, cap id, recipient.
     let mut expected = bcs::to_bytes(&ids.lock());
-    expected.append(bcs::to_bytes(&1u8));
+    let package = MARGIN;
+    expected.append(bcs::to_bytes(&package));
     expected.append(bcs::to_bytes(&pause_cap_id));
     let recipient = RECIPIENT;
     expected.append(bcs::to_bytes(&recipient));

@@ -3,10 +3,11 @@
 
 /// DeepBook margin actions on the lock's `MarginAdminCap`, `MarginPoolCap`s
 /// and `MaintainerCap`s, for the margin `AdminProposerCap`. Instant actions only
-/// close pairs, stop lending, tighten limits, move protocol money or set up
-/// things that stay off. Everything that opens a pair, changes risk, rates or
-/// oracles, loosens a limit or revokes the last pause cap is a 48h proposal
-/// that anyone can run once it matures.
+/// remove permissions, close pairs, stop lending, tighten limits, move protocol
+/// money or set up things that stay off. Turning a version, a pair or lending
+/// on, minting a pause cap, changing risk, rates or oracles, loosening a limit
+/// and revoking the last pause cap are 48h proposals that anyone can run once
+/// they mature.
 module admin_lock::margin;
 
 use admin_lock::admin_lock::{Self, AdminLock, InstallCap, AdminProposerCap};
@@ -14,7 +15,7 @@ use deepbook::pool::Pool;
 use deepbook_margin::{
     margin_constants,
     margin_pool::{Self, MarginPool},
-    margin_registry::{MarginRegistry, PoolConfig},
+    margin_registry::{MarginRegistry, MarginPauseCap, PoolConfig},
     oracle::{Self, PythConfig, CoinTypeData},
     protocol_config::{ProtocolConfig, MarginPoolConfig, InterestConfig}
 };
@@ -62,6 +63,10 @@ macro fun max_order_ttl_kind(): u8 { 27 }
 macro fun min_open_kind(): u8 { 28 }
 
 macro fun oracle_config_kind(): u8 { 29 }
+
+/// Bumped by every margin pause cap revoke, so a revoke voids pending 48h
+/// revokes.
+macro fun pause_cap_kind(): u8 { 30 }
 
 /// The smallest permanent seed, in supply shares. With it, a capital
 /// injection can only make dust deposits round down to zero shares.
@@ -151,8 +156,8 @@ public struct RevokePauseCap has copy, drop, store {
 
 // === Instant Functions ===
 /// Revokes a margin pause cap at once, unless it's the last one. The last one
-/// goes through `propose_revoke_pause_cap`, so margin never loses its last
-/// pause cap without 48h notice.
+/// goes through `propose_revoke_pause_cap`, and every revoke voids pending
+/// 48h revokes, so margin never loses its last pause cap without 48h notice.
 public fun revoke_pause_cap(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -164,10 +169,12 @@ public fun revoke_pause_cap(
     assert!(lock.margin_pause_caps().length() > 1, ELastPauseCap);
     registry.revoke_pause_cap(lock.margin_admin_cap(), clock, pause_cap_id);
     lock.remove_margin_pause_cap(pause_cap_id, clock);
+    lock.bump(admin_lock::type_key<MarginPauseCap>(pause_cap_kind!()));
 }
 
-/// Puts a pair in reduce-only mode. Works during a margin or spot pause, and
-/// does nothing if the pair is already off.
+/// Puts a pair in reduce-only mode. Works during a margin or spot pause. On a
+/// pair that's already off it changes nothing in margin, but still voids
+/// pending proposals to turn it on.
 public fun disable_deepbook_pool<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -693,8 +700,9 @@ public fun execute_replace_pyth_config(
 }
 
 /// Proposes new risk numbers for a pair that's on. The config is built and
-/// checked now, so an invalid one fails at once. For a pair in reduce-only,
-/// use `propose_update_risk_params_reduce_only`.
+/// checked now. Margin's checks against the pair's current settings, such as
+/// its price tolerance, run at execute. For a pair in reduce-only, use
+/// `propose_update_risk_params_reduce_only`.
 public fun propose_update_risk_params<BaseAsset, QuoteAsset>(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -798,6 +806,10 @@ public fun execute_update_risk_params_reduce_only<BaseAsset, QuoteAsset>(
     assert!(object::id(pool) == pool_id, EWrongPool);
     registry.enable_deepbook_pool(lock.margin_admin_cap(), pool, clock);
     registry.update_risk_params(lock.margin_admin_cap(), pool, pool_config, clock);
+    // Margin stores the pair off today, so this only guards a future margin
+    // change, like the check in `register_deepbook_pool`.
+    let (_, on) = registry.pair_state(pool_id);
+    assert!(!on, EPairNotOff);
     lock.bump(admin_lock::object_key(pair_risk_kind!(), pool_id));
 }
 
@@ -1040,7 +1052,8 @@ public fun execute_mint_pause_cap(
 }
 
 /// Proposes revoking a margin pause cap, including the last one, which
-/// `revoke_pause_cap` refuses.
+/// `revoke_pause_cap` refuses. Any other margin pause cap revoke before it
+/// runs voids it.
 public fun propose_revoke_pause_cap(
     lock: &mut AdminLock,
     proposer_cap: &AdminProposerCap,
@@ -1048,7 +1061,13 @@ public fun propose_revoke_pause_cap(
     clock: &Clock,
 ): u64 {
     assert!(lock.margin_pause_caps().contains(&pause_cap_id), ENotPauseCap);
-    lock.propose(proposer_cap, role!(), vector[], RevokePauseCap { pause_cap_id }, clock)
+    lock.propose(
+        proposer_cap,
+        role!(),
+        vector[admin_lock::type_key<MarginPauseCap>(pause_cap_kind!())],
+        RevokePauseCap { pause_cap_id },
+        clock,
+    )
 }
 
 public fun execute_revoke_pause_cap(
@@ -1060,6 +1079,7 @@ public fun execute_revoke_pause_cap(
     let RevokePauseCap { pause_cap_id } = lock.take<RevokePauseCap>(proposal_id, clock);
     registry.revoke_pause_cap(lock.margin_admin_cap(), clock, pause_cap_id);
     lock.remove_margin_pause_cap(pause_cap_id, clock);
+    lock.bump(admin_lock::type_key<MarginPauseCap>(pause_cap_kind!()));
 }
 
 // === Private Functions ===
