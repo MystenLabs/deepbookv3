@@ -813,8 +813,9 @@ public(package) fun record_enable(
     self.bump(version_key(package, version));
 }
 
-/// `install` without the on-chain package check. Unit tests call it, because
-/// that check's native needs packages published on chain.
+/// `install` without the on-chain package check. Only `install` and unit
+/// tests call it, because that check's native needs packages published on
+/// chain.
 public(package) fun install_unchecked(
     self: &mut AdminLock,
     _install_cap: &InstallCap,
