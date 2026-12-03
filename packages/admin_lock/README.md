@@ -7,14 +7,14 @@ It holds core's `DeepbookAdminCap`, margin's `MarginAdminCap` with every `Margin
 ## Objects
 
 - `AdminLock`, shared. Holds the caps, the pending proposals, a counter per setting, its own copy of each registry's pause cap list, the 6h path state for core and margin, and the lock's own version number.
-- `ProposerCap`, one per role: spot, margin and vault. Each is checked by object id and acts only through its own module.
+- `AdminProposerCap`, one per role: spot, margin and vault. Each is checked by object id and acts only through its own module.
 - `InstallCap`, made once by `init` for the publisher and used up by `finish_install`.
 
 ## Install
 
-1. Publish the package from the account that will hold the `ProposerCap`s, and in the same transaction lock its fresh `UpgradeCap` in the upgrade lock, next to the core, margin and vault `UpgradeCap`s. `init` shares the lock and sends that account the `InstallCap`.
+1. Publish the package from the account that will hold the `AdminProposerCap`s, and in the same transaction lock its fresh `UpgradeCap` in the upgrade lock, next to the core, margin and vault `UpgradeCap`s. `init` shares the lock and sends that account the `InstallCap`.
 2. In one transaction:
-   - `install` with the `InstallCap`, the upgrade lock, the four `UpgradeCap` ids, both registries, the version and pause cap lists each registry should have, and the three admin caps. It returns the spot, margin and vault `ProposerCap`s.
+   - `install` with the `InstallCap`, the upgrade lock, the four `UpgradeCap` ids, both registries, the version and pause cap lists each registry should have, and the three admin caps. It returns the spot, margin and vault `AdminProposerCap`s.
    - `deposit_margin_pool_cap` and `margin::seed_margin_pool_at_install` for every margin pool, and `deposit_maintainer_cap` for every `MaintainerCap`.
    - `finish_install` with the id of every margin pool. It checks that the lock holds every `MaintainerCap` margin accepts, and the `MarginPoolCap` and a seed of every margin pool margin has registered, then uses up the `InstallCap`. Nothing else works until it runs.
 
@@ -22,7 +22,7 @@ It holds core's `DeepbookAdminCap`, margin's `MarginAdminCap` with every `Margin
 
 ## Proposals
 
-A `propose_*` call fixes the exact arguments, records the counters of the settings it changes and returns a proposal id. It's ready `delay_ms()` (48h) later, and anyone can run the matching `execute_*` from then until `window_ms()` (72h) later. `cancel` removes a pending proposal, but only for the `ProposerCap` that made it.
+A `propose_*` call fixes the exact arguments, records the counters of the settings it changes and returns a proposal id. It's ready `delay_ms()` (48h) later, and anyone can run the matching `execute_*` from then until `window_ms()` (72h) later. `cancel` removes a pending proposal, but only for the `AdminProposerCap` that made it.
 
 The tables below name each 48h action without its prefix: `enable_version` is `propose_enable_version` and `execute_enable_version`.
 
@@ -86,11 +86,11 @@ Sui's unified linkage runs every package in a transaction at one version. A tran
 
 ## Version gate
 
-The lock keeps its own version number, and every action checks it. After an upgrade of this package, `migrate` moves the number up, so the older code stops working. Only the upgrade lock's `ProposerCap` for this package's own `UpgradeCap` can run it, and it only moves up. Every read skips the check.
+The lock keeps its own version number, and every action checks it. After an upgrade of this package, `migrate` moves the number up, so the older code stops working. Only the `UpgradeProposerCap` for this package's own `UpgradeCap` can run it, and it only moves up. Every read skips the check.
 
 ## Reads
 
-`delay_ms`, `fast_delay_ms`, `window_ms`, `version`, `installed`, `upgrade_locks_id`, `upgrade_cap_ids`, `proposer_cap_ids`, `role` (on a `ProposerCap`), `core_pause_caps`, `margin_pause_caps`, `last_revoke_ms`, `fast_path`, `active_maintainers`, `has_margin_pool_cap`, `is_seeded`, `next_proposal_id`, `has_proposal`, `proposal` and `proposal_settings_unchanged`, which tells whether a pending proposal has been voided by a setting changing.
+`delay_ms`, `fast_delay_ms`, `window_ms`, `version`, `installed`, `upgrade_locks_id`, `upgrade_cap_ids`, `proposer_cap_ids`, `role` (on an `AdminProposerCap`), `core_pause_caps`, `margin_pause_caps`, `last_revoke_ms`, `fast_path`, `active_maintainers`, `has_margin_pool_cap`, `is_seeded`, `next_proposal_id`, `has_proposal`, `proposal` and `proposal_settings_unchanged`, which tells whether a pending proposal has been voided by a setting changing.
 
 ## Events
 
