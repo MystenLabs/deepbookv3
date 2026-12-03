@@ -18,7 +18,7 @@
 //      package that doesn't match the proposed digest, or a second time all
 //      fail.
 //   2. Releases the margin cap to a second lock, which takes it in with
-//      `receive` and upgrades margin. The old `ProposerCap` stops working.
+//      `receive` and upgrades margin. The old `UpgradeProposerCap` stops working.
 //   3. Upgrades the first lock itself and runs `migrate`. The old code stops
 //      working and the new code works.
 //   4. Reads `cap_original_package`, whose native needs packages published
@@ -456,8 +456,8 @@ async function publishLock(name: string, owner: string): Promise<Lock> {
     locks,
     ownCap,
     ownPc: single(
-      created(installed, "::upgrade_lock::ProposerCap"),
-      "ProposerCap",
+      created(installed, "::upgrade_lock::UpgradeProposerCap"),
+      "UpgradeProposerCap",
     ),
   };
 }
@@ -667,7 +667,7 @@ async function main() {
       `owner ${sentOwner?.AddressOwner}`,
     );
     expectAbort(
-      "old margin ProposerCap in lock A",
+      "old margin UpgradeProposerCap in lock A",
       await run(
         proposeUpgradeTx(a.pkg, a.locks, marginPc, marginBuild.digest),
         operator,
