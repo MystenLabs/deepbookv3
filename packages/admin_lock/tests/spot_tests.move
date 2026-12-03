@@ -6,11 +6,11 @@
 #[test_only]
 module admin_lock::spot_tests;
 
-use admin_lock::{admin_lock::{Self, InstantActionEvent}, spot, test_env};
+use admin_lock::{admin_lock::{Self, InstantActionEvent, PauseCapMintedEvent}, spot, test_env};
 use deepbook::{pool::{Self, Pool}, registry::{Self, DeepbookCorePauseCap}};
 use deepbook_margin::test_constants::{BTC, SUI, USDC};
 use std::{type_name, unit_test::assert_eq};
-use sui::{coin::Coin, event, test_scenario::{Self, return_shared}};
+use sui::{bcs, coin::Coin, event, test_scenario::{Self, return_shared}};
 use token::deep::DEEP;
 
 public struct TestApp has drop {}
@@ -488,9 +488,18 @@ fun mint_pause_cap_goes_to_the_proposed_recipient() {
     let proposal_id = spot::propose_mint_pause_cap(&mut lock, caps.spot(), RECIPIENT, &clock);
     clock.increment_for_testing(DELAY_MS);
     spot::execute_mint_pause_cap(&mut lock, &mut registry, proposal_id, &clock, scenario.ctx());
+    let minted = event::events_by_type<PauseCapMintedEvent>();
     scenario.next_tx(test_env::publisher());
     let pause_cap = scenario.take_from_address<DeepbookCorePauseCap>(RECIPIENT);
     let pause_cap_id = object::id(&pause_cap);
+    // The event's fields in order: lock id, package 0 (core), cap id, recipient.
+    let mut expected = bcs::to_bytes(&ids.lock());
+    expected.append(bcs::to_bytes(&0u8));
+    expected.append(bcs::to_bytes(&pause_cap_id));
+    let recipient = RECIPIENT;
+    expected.append(bcs::to_bytes(&recipient));
+    assert_eq!(minted.length(), 1);
+    assert_eq!(bcs::to_bytes(&minted[0]), expected);
     assert_eq!(lock.core_pause_caps().contains(&pause_cap_id), true);
     assert_eq!(registry.allowed_pause_caps().contains(&pause_cap_id), true);
     assert_eq!(lock.core_pause_caps().length(), 2);

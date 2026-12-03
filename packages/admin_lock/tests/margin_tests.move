@@ -12,7 +12,7 @@
 module admin_lock::margin_tests;
 
 use admin_lock::{
-    admin_lock::{Self, AdminLock, InstantActionEvent},
+    admin_lock::{Self, AdminLock, InstantActionEvent, PauseCapMintedEvent},
     margin,
     spot,
     test_env::{Self, Caps}
@@ -27,7 +27,7 @@ use deepbook_margin::{
     test_helpers
 };
 use std::unit_test::assert_eq;
-use sui::{clock::Clock, coin, event, test_scenario::{Self, Scenario, return_shared}};
+use sui::{bcs, clock::Clock, coin, event, test_scenario::{Self, Scenario, return_shared}};
 
 const DELAY_MS: u64 = 172_800_000;
 const SEED: u64 = 1_000_000;
@@ -1994,9 +1994,18 @@ fun mint_pause_cap_goes_to_the_proposed_recipient() {
         &clock,
         scenario.ctx(),
     );
+    let minted = event::events_by_type<PauseCapMintedEvent>();
     scenario.next_tx(test_env::publisher());
     let pause_cap = scenario.take_from_address<MarginPauseCap>(RECIPIENT);
     let pause_cap_id = object::id(&pause_cap);
+    // The event's fields in order: lock id, package 1 (margin), cap id, recipient.
+    let mut expected = bcs::to_bytes(&ids.lock());
+    expected.append(bcs::to_bytes(&1u8));
+    expected.append(bcs::to_bytes(&pause_cap_id));
+    let recipient = RECIPIENT;
+    expected.append(bcs::to_bytes(&recipient));
+    assert_eq!(minted.length(), 1);
+    assert_eq!(bcs::to_bytes(&minted[0]), expected);
     assert_eq!(lock.margin_pause_caps().contains(&pause_cap_id), true);
     assert_eq!(margin_registry.allowed_pause_caps().contains(&pause_cap_id), true);
     assert_eq!(lock.margin_pause_caps().length(), 2);

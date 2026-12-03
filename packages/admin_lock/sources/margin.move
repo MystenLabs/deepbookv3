@@ -1035,7 +1035,7 @@ public fun execute_mint_pause_cap(
 ) {
     let MintPauseCap { recipient } = lock.take<MintPauseCap>(proposal_id, clock);
     let pause_cap = registry.mint_pause_cap(lock.margin_admin_cap(), clock, ctx);
-    lock.add_margin_pause_cap(object::id(&pause_cap));
+    lock.add_margin_pause_cap(object::id(&pause_cap), recipient);
     transfer::public_transfer(pause_cap, recipient);
 }
 
