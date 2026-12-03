@@ -1,0 +1,25 @@
+name: Nightly Sui dependency updates
+
+on:
+  schedule:
+    - cron: "23 14 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly-sui-deps
+  cancel-in-progress: false
+
+jobs:
+  network:
+    strategy:
+      fail-fast: false
+      matrix:
+        network: [testnet, mainnet]
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/sui-deps-candidate.yml
+    with:
+      network: ${{ matrix.network }}

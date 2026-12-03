@@ -1,0 +1,11 @@
+{
+  "workspaces": [
+    "."
+  ],
+  "manifests": [
+    "Cargo.toml",
+    "crates/indexer/Cargo.toml",
+    "crates/schema/Cargo.toml",
+    "crates/server/Cargo.toml"
+  ]
+}
