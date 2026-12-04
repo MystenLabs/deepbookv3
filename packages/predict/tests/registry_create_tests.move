@@ -55,7 +55,7 @@ const FIRST_ADDED_CADENCE_ID: u8 = 6;
 const WINDOW_SIZE_TEN: u64 = 10;
 const WINDOW_SIZE_FOUR: u64 = 4;
 const WINDOW_SIZE_ONE: u64 = 1;
-// Window sums for `win_sum_ok`: the cap is 24 live markets.
+// Window sums for `wsm_ok`: the cap is 24 live markets.
 const WINDOW_CAP: u64 = 24;
 const LEGACY_OVER_CAP_SUM: u64 = 40;
 const REDUCED_OVER_CAP_SUM: u64 = 30;
@@ -829,7 +829,7 @@ fun builtin_terms_after_add_cadence_keep_six_stored_rows() {
     let mut manager = market_manager::new(&mut ctx);
     let mut periods = market_manager::base_per();
     manager.register_underlying(UNDERLYING_BTC);
-    let fifteen = market_manager::add_period(&mut periods, FIFTEEN_MINUTES_MS);
+    let fifteen = market_manager::ad_per(&mut periods, FIFTEEN_MINUTES_MS);
 
     // Writing a built-in cadence leaves the rows at six, so package versions from
     // before the cadence table keep creating built-in markets.
@@ -866,12 +866,12 @@ fun register_underlying_after_add_cadence_stores_six_rows() {
 
 #[test]
 fun window_budget_allows_sums_up_to_the_cap_and_any_non_increase() {
-    assert!(market_manager::win_sum_ok(DISABLED_VALUE, WINDOW_CAP));
-    assert!(!market_manager::win_sum_ok(WINDOW_CAP, WINDOW_CAP + 1));
+    assert!(market_manager::wsm_ok(DISABLED_VALUE, WINDOW_CAP));
+    assert!(!market_manager::wsm_ok(WINDOW_CAP, WINDOW_CAP + 1));
     // A sum set over the cap before the check existed may shrink or stay, but not grow.
-    assert!(market_manager::win_sum_ok(LEGACY_OVER_CAP_SUM, REDUCED_OVER_CAP_SUM));
-    assert!(market_manager::win_sum_ok(LEGACY_OVER_CAP_SUM, LEGACY_OVER_CAP_SUM));
-    assert!(!market_manager::win_sum_ok(REDUCED_OVER_CAP_SUM, REDUCED_OVER_CAP_SUM + 1));
+    assert!(market_manager::wsm_ok(LEGACY_OVER_CAP_SUM, REDUCED_OVER_CAP_SUM));
+    assert!(market_manager::wsm_ok(LEGACY_OVER_CAP_SUM, LEGACY_OVER_CAP_SUM));
+    assert!(!market_manager::wsm_ok(REDUCED_OVER_CAP_SUM, REDUCED_OVER_CAP_SUM + 1));
 }
 
 fun set_manager_window(

@@ -80,12 +80,12 @@ public(package) fun pay_out(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
 
 /// Reserve a charge already received with the mint payment. It remains part of
 /// `cash_balance`, but cannot be swept or counted in NAV while live.
-public(package) fun add_impact(cash: &mut ExpiryCash, amount: u64) {
+public(package) fun add_im(cash: &mut ExpiryCash, amount: u64) {
     cash.inventory_impact_reserve = cash.inventory_impact_reserve + amount;
 }
 
 /// Pay an inventory-impact rebate exclusively from its isolated escrow.
-public(package) fun pay_rebate(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
+public(package) fun pay_rb(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
     assert!(amount <= cash.inventory_impact_reserve, EInventoryImpactRebateExceedsReserve);
     cash.inventory_impact_reserve = cash.inventory_impact_reserve - amount;
     cash.pay_out(amount)

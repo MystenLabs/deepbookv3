@@ -170,7 +170,7 @@ fun template_expiry_fee_max_multiplier_above_max_aborts() {
 
 #[test, expected_failure(abort_code = config_constants::EInvalidBackingBufferLambda)]
 fun backing_buffer_lambda_below_min_assert_aborts() {
-    config_constants::chk_lambda(
+    config_constants::ck_lam(
         config_constants::min_backing_buffer_lambda!() - 1,
     );
     abort 999
@@ -178,7 +178,7 @@ fun backing_buffer_lambda_below_min_assert_aborts() {
 
 #[test, expected_failure(abort_code = config_constants::EInvalidBackingBufferLambda)]
 fun backing_buffer_lambda_above_max_assert_aborts() {
-    config_constants::chk_lambda(
+    config_constants::ck_lam(
         config_constants::max_backing_buffer_lambda!() + 1,
     );
     abort 999
@@ -504,7 +504,7 @@ fun plp_supply_fee_rate_at_full_scale_is_rejected() {
 
 #[test, expected_failure(abort_code = config_constants::EInvalidPlpWithdrawFeeRate)]
 fun plp_withdraw_fee_rate_at_full_scale_is_rejected() {
-    config_constants::chk_wd_fee(math::float_scaling!());
+    config_constants::ck_wdf(math::float_scaling!());
     abort 999
 }
 

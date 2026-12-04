@@ -181,8 +181,8 @@ public(package) fun snapshot(config: &StrikeExposureConfig): StrikeExposureConfi
     }
 }
 
-public(package) fun set_lambda(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_lambda(value);
+public(package) fun st_lam(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_lam(value);
     config.backing_buffer_lambda = value;
 }
 
@@ -236,8 +236,8 @@ public(package) fun set_mult(config: &mut StrikeExposureConfig, value: u64) {
     config.expiry_fee_max_multiplier = value;
 }
 
-public(package) fun set_impact(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_impact(value);
+public(package) fun st_imp(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_imp(value);
     config.inventory_impact_max_rate = value;
 }
 

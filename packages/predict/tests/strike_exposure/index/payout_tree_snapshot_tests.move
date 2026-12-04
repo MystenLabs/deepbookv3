@@ -238,7 +238,7 @@ fun releasing_a_root_husk_with_two_children_rejoins_the_survivors() {
 
     // Ascending one-sided inserts at three ticks balance to the middle tick as
     // root; husking it forces `detach_tick` through the two-children rejoin
-    // (`join_trees`/`take_min`), not the leaf shortcut.
+    // (`jn_tr`/`take_min`), not the leaf shortcut.
     tree.insert_range(RANGE_A_LOWER, pos_inf_tick(), Q_A);
     tree.insert_range(RANGE_A_HIGHER, pos_inf_tick(), Q_B);
     tree.insert_range(RANGE_C_HIGHER, pos_inf_tick(), Q_C);

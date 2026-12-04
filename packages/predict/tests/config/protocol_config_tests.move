@@ -30,7 +30,7 @@ const UPDATED_MAX_LP_POOL_VALUE: u64 = 5_000_000_000_000;
 fun new_config_seeds_protocol_reserve_profit_share() {
     let (scenario, reg, config, admin_cap) = test_helpers::begin_registry_test();
 
-    assert_eq!(config.rsv_share(), DEFAULT_PROTOCOL_RESERVE_PROFIT_SHARE);
+    assert_eq!(config.rsv_sh(), DEFAULT_PROTOCOL_RESERVE_PROFIT_SHARE);
 
     destroy(admin_cap);
     return_shared(reg);

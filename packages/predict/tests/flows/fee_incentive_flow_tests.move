@@ -34,7 +34,7 @@ const ZERO_WITHDRAWAL: u64 = 0;
 const RESERVE_AFTER_PARTIAL_WITHDRAWAL: u64 = 15_000_000;
 
 /// A market holds at most fee_incentive_live_target_rate (2%) of its cadence's
-/// max_alloc (250,000 USDC) at a time: 0.02 * 250e9 = 5e9.
+/// mx_alc (250,000 USDC) at a time: 0.02 * 250e9 = 5e9.
 const LIVE_TARGET: u64 = 5_000_000_000;
 /// Sponsored on top of a full live target, so it stays in the pool reserve.
 const RESERVE_ABOVE_LIVE_TARGET: u64 = 30_000_000;

@@ -323,7 +323,7 @@ public struct FeeIncentivesReturned has copy, drop, store {
 
 // === Public-Package Functions ===
 
-public(package) fun cash_recv(
+public(package) fun cs_rcv(
     pool_vault_id: ID,
     expiry_market_id: ID,
     settlement_price: u64,
@@ -337,7 +337,7 @@ public(package) fun cash_recv(
     });
 }
 
-public(package) fun rebalanced(
+public(package) fun rebald(
     pool_vault_id: ID,
     expiry_market_id: ID,
     amount: u64,
@@ -557,7 +557,7 @@ public(package) fun wd_done(
     });
 }
 
-public(package) fun flush_done(
+public(package) fun fl_dn(
     pool_vault_id: ID,
     epoch: u64,
     pool_value: u64,
@@ -599,7 +599,7 @@ public(package) fun flush_done(
     });
 }
 
-public(package) fun flush_redo(
+public(package) fun fl_rdo(
     pool_vault_id: ID,
     expected_market_count: u64,
     valued_market_count: u64,
@@ -611,7 +611,7 @@ public(package) fun flush_redo(
     });
 }
 
-public(package) fun cap_locked(pool_vault_id: ID, amount: u64) {
+public(package) fun cp_lck(pool_vault_id: ID, amount: u64) {
     event::emit(CapitalLocked { pool_vault_id, amount });
 }
 
@@ -628,7 +628,7 @@ public(package) fun inc_add(pool_vault_id: ID, sponsor: address, amount: u64, re
     });
 }
 
-public(package) fun incent_out(pool_vault_id: ID, amount: u64, reserve_after: u64) {
+public(package) fun ic_wd(pool_vault_id: ID, amount: u64, reserve_after: u64) {
     event::emit(FeeIncentivesWithdrawn { pool_vault_id, amount, reserve_after });
 }
 

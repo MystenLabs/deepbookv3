@@ -116,7 +116,7 @@ public(package) fun range_px(range: &MintRange): &RangePrice {
 
 /// Premium for minting `quantity` over `range`: the expression mint admission
 /// charges, without admission's policy asserts, for quantity searches.
-public(package) fun range_prem(range: &MintRange, quantity: u64): u64 {
+public(package) fun rng_pm(range: &MintRange, quantity: u64): u64 {
     math::mul_down(range.price.probability(), quantity)
 }
 
@@ -145,7 +145,7 @@ public(package) fun rdm_amt(terms: &LiveCloseTerms): u64 {
     terms.redeem_amount
 }
 
-public(package) fun close_prob(terms: &LiveCloseTerms): u64 {
+public(package) fun cl_prb(terms: &LiveCloseTerms): u64 {
     terms.price.probability()
 }
 
@@ -212,18 +212,18 @@ public(package) fun frozen_liab(
 }
 
 /// Begin holding generation `snapshot_seq`'s book snapshot for the frozen walk.
-public(package) fun start_snap(exposure: &mut StrikeExposure, snapshot_seq: u64) {
+public(package) fun st_snp(exposure: &mut StrikeExposure, snapshot_seq: u64) {
     exposure.payout.snap_on(snapshot_seq);
 }
 
 /// Discard a stale (aborted-flush) snapshot without walking the tree.
-public(package) fun stop_snap(exposure: &mut StrikeExposure) {
+public(package) fun sp_snp(exposure: &mut StrikeExposure) {
     exposure.payout.snap_off();
 }
 
 /// Consume the snapshot after its frozen walk was read, removing retained husks
 /// that no waiting order pins.
-public(package) fun drop_snap(exposure: &mut StrikeExposure, pins: &VecMap<u64, u64>) {
+public(package) fun dp_snp(exposure: &mut StrikeExposure, pins: &VecMap<u64, u64>) {
     exposure.payout.snap_done(pins);
 }
 
@@ -291,7 +291,7 @@ public(package) fun reference_tick(exposure: &StrikeExposure): Option<u64> {
 }
 
 /// Return the payout tree's node count, pinned zero nodes included.
-public(package) fun tree_nodes(exposure: &StrikeExposure): u64 {
+public(package) fun tr_nds(exposure: &StrikeExposure): u64 {
     exposure.payout.node_count()
 }
 
@@ -302,12 +302,8 @@ public(package) fun min_prob(exposure: &StrikeExposure): u64 {
 }
 
 /// Whether both finite boundaries of a mint range already exist as tree nodes.
-public(package) fun nodes_exist(
-    exposure: &StrikeExposure,
-    lower_tick: u64,
-    higher_tick: u64,
-): bool {
-    exposure.payout.has_nodes(lower_tick, higher_tick)
+public(package) fun nds_ex(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64): bool {
+    exposure.payout.has_ns(lower_tick, higher_tick)
 }
 
 /// Payout liability after a prospective mint of `quantity` over `range`, from
@@ -398,13 +394,13 @@ public(package) fun impact_pot(exposure: &StrikeExposure): u64 {
     // Preserve the zero-rate kill switch through the post-trade backing check:
     // disabled markets do not perform a second payout-tree read here.
     if (exposure.is_settled() || exposure.config.inventory_impact_max_rate() == 0) return 0;
-    exposure.pot_for_liab(exposure.payout_liability())
+    exposure.pot_lb(exposure.payout_liability())
 }
 
 /// Price one mint of `quantity` over `range` as the exact increase of the
 /// book-level potential, evaluated against the pre-mint book terms `range`
 /// sampled. Live closes are rebated the exact decrease of the same potential
-/// (`close_impact`); using one state function for every range makes
+/// (`cl_imp`); using one state function for every range makes
 /// all closed inventory cycles sum to zero before ordinary trading fees.
 ///
 /// Nondecreasing in `quantity`, which is what lets a budget search binary-search
@@ -422,14 +418,14 @@ public(package) fun mint_imp(exposure: &StrikeExposure, range: &MintRange, quant
         range.max_payout.max(range.range_max_payout + quantity),
         range.total_payout + quantity,
     );
-    exposure.pot_for_liab(after)
-        - exposure.pot_for_liab(before)
+    exposure.pot_lb(after)
+        - exposure.pot_lb(before)
 }
 
 /// Price one live close of `payout` over `(lower_tick, higher_tick]` as the exact
 /// decrease of the book-level potential mints are charged against
 /// (`mint_imp`).
-public(package) fun close_impact(
+public(package) fun cl_imp(
     exposure: &StrikeExposure,
     lower_tick: u64,
     higher_tick: u64,
@@ -448,8 +444,8 @@ public(package) fun close_impact(
         (range_max - payout).max(complement_max),
         total_payout - payout,
     );
-    exposure.pot_for_liab(before)
-        - exposure.pot_for_liab(after)
+    exposure.pot_lb(before)
+        - exposure.pot_lb(after)
 }
 
 /// Price a mint range, apply the entry-probability policy, and sample the pre-mint
@@ -497,11 +493,10 @@ public(package) fun try_rng(
     lower_tick: u64,
     higher_tick: u64,
 ): Option<MintRange> {
-    if (
-        !valid_range(lower_tick, higher_tick)
-            || !exposure.is_admitted(lower_tick, higher_tick)
-    ) return option::none();
-    let price = pricer.try_range(
+    if (!vl_rng(lower_tick, higher_tick)
+            || !exposure.is_adm(lower_tick, higher_tick))
+        return option::none();
+    let price = pricer.try_rg(
         range_codec::strike_from_tick(lower_tick, exposure.tick_size),
         range_codec::strike_from_tick(higher_tick, exposure.tick_size),
     );
@@ -529,14 +524,14 @@ public(package) fun try_rng(
 /// first, so a zero size reports `1` even though `mint_terms` would hit the
 /// premium floor before its quantity check. A range quoted on another exposure
 /// still aborts `ETermsExposureMismatch`: that is a caller bug, not a tick input.
-public(package) fun try_terms(
+public(package) fun try_tm(
     exposure: &StrikeExposure,
     range: MintRange,
     quantity: u64,
     min_quantity: u64,
 ): (Option<MintTerms>, u8) {
     assert!(range.expiry_market_id == exposure.expiry_market_id, ETermsExposureMismatch);
-    if (quantity < min_quantity || !valid_qty(quantity)) {
+    if (quantity < min_quantity || !vl_qty(quantity)) {
         return (option::none(), constants::fill_reason_limits!())
     };
     let entry_probability = range.price.probability();
@@ -563,7 +558,7 @@ public(package) fun try_terms(
 }
 
 /// Non-aborting `quote_mint_terms`: `try_rng`, then sizing, then
-/// `try_terms`, with the same reason codes. A range that cannot be quoted
+/// `try_tm`, with the same reason codes. A range that cannot be quoted
 /// reports `2`; a budget too small for one lot sizes to zero and reports `1`.
 #[test_only]
 public(package) fun try_quote_mint_terms(
@@ -583,7 +578,7 @@ public(package) fun try_quote_mint_terms(
     } else {
         range.qty_prem(max_premium)
     };
-    exposure.try_terms(range, quantity, min_quantity)
+    exposure.try_tm(range, quantity, min_quantity)
 }
 
 /// Return the largest lot-rounded quantity whose premium over `range` fits
@@ -615,7 +610,7 @@ public(package) fun mint_terms(
     assert!(quantity >= min_quantity, EMintQuantityBelowMin);
     let premium = exposure.config.assert_mint_admission(range.price.probability(), quantity);
     // Preserve the mutation path's validation order.
-    order::chk_quantity(quantity);
+    order::ck_qty(quantity);
     let inventory_impact_charge = exposure.mint_imp(&range, quantity);
     let MintRange { expiry_market_id, lower_tick, higher_tick, price, .. } = range;
     MintTerms {
@@ -662,7 +657,7 @@ public(package) fun allocate_mint_order(exposure: &mut StrikeExposure, terms: Mi
     assert!(expiry_market_id == exposure.expiry_market_id, ETermsExposureMismatch);
 
     let sequence = exposure.next_order_sequence;
-    let allocated_order = order::from_ticks(lower_tick, higher_tick, quantity, sequence);
+    let allocated_order = order::frm_tk(lower_tick, higher_tick, quantity, sequence);
     exposure.next_order_sequence = sequence + 1;
 
     exposure.payout.insert_range(lower_tick, higher_tick, quantity);
@@ -673,13 +668,13 @@ public(package) fun allocate_mint_order(exposure: &mut StrikeExposure, terms: Mi
 /// Allocate a queued mint at resolve: `allocate_mint_order` over nodes placement
 /// already pinned, so the fill creates no tree node (`ins_old`).
 /// Aborts `strike_payout_tree::ENodeMissing` if a boundary is missing; resolve
-/// checks `nodes_exist` first and refunds instead.
+/// checks `nds_ex` first and refunds instead.
 public(package) fun allocate(exposure: &mut StrikeExposure, terms: MintTerms): Order {
     let MintTerms { expiry_market_id, lower_tick, higher_tick, quantity, .. } = terms;
     assert!(expiry_market_id == exposure.expiry_market_id, ETermsExposureMismatch);
 
     let sequence = exposure.next_order_sequence;
-    let allocated_order = order::from_ticks(lower_tick, higher_tick, quantity, sequence);
+    let allocated_order = order::frm_tk(lower_tick, higher_tick, quantity, sequence);
     exposure.next_order_sequence = sequence + 1;
 
     exposure.payout.ins_old(lower_tick, higher_tick, quantity);
@@ -689,7 +684,7 @@ public(package) fun allocate(exposure: &mut StrikeExposure, terms: MintTerms): O
 
 /// Ensure both finite boundaries of a mint range exist as tree nodes, so a
 /// later resolve fill inserts over existing nodes only.
-public(package) fun ens_nodes(exposure: &mut StrikeExposure, lower_tick: u64, higher_tick: u64) {
+public(package) fun ens_ns(exposure: &mut StrikeExposure, lower_tick: u64, higher_tick: u64) {
     exposure.payout.ens_node(lower_tick);
     exposure.payout.ens_node(higher_tick);
 }
@@ -707,16 +702,16 @@ public(package) fun prune_n(
 /// Non-aborting `quote_live_close`: `none` when the close cannot be priced, and
 /// where `quote_live_close` aborts on its quantity checks (not an encodable lot
 /// quantity, or above the order's quantity). Same terms otherwise.
-public(package) fun try_close(
+public(package) fun try_cl(
     exposure: &StrikeExposure,
     pricer: &Pricer,
     order: &Order,
     close_quantity: u64,
 ): Option<LiveCloseTerms> {
-    if (!valid_qty(close_quantity) || close_quantity > order.quantity()) {
+    if (!vl_qty(close_quantity) || close_quantity > order.quantity()) {
         return option::none()
     };
-    let price = pricer.try_range(
+    let price = pricer.try_rg(
         range_codec::strike_from_tick(order.lower_tick(), exposure.tick_size),
         range_codec::strike_from_tick(order.higher_tick(), exposure.tick_size),
     );
@@ -728,7 +723,7 @@ public(package) fun try_close(
         close_quantity,
         redeem_amount: math::mul_down(price.probability(), close_quantity),
         price,
-        inventory_impact_rebate: exposure.close_impact(
+        inventory_impact_rebate: exposure.cl_imp(
             order.lower_tick(),
             order.higher_tick(),
             close_quantity,
@@ -746,7 +741,7 @@ public(package) fun quote_live_close(
     order: &Order,
     close_quantity: u64,
 ): LiveCloseTerms {
-    order::chk_quantity(close_quantity);
+    order::ck_qty(close_quantity);
     assert!(close_quantity <= order.quantity(), EInvalidCloseQuantity);
 
     let price = exposure.order_px(pricer, order);
@@ -757,7 +752,7 @@ public(package) fun quote_live_close(
         close_quantity,
         redeem_amount: math::mul_down(range_probability, close_quantity),
         price,
-        inventory_impact_rebate: exposure.close_impact(
+        inventory_impact_rebate: exposure.cl_imp(
             order.lower_tick(),
             order.higher_tick(),
             close_quantity,
@@ -780,7 +775,7 @@ public(package) fun apply_close(
     let remaining_quantity = order.quantity() - close_quantity;
     if (remaining_quantity == 0) return option::none();
 
-    let replacement_order = order::replacement(
+    let replacement_order = order::replc(
         &order,
         remaining_quantity,
         exposure.next_order_sequence,
@@ -876,7 +871,7 @@ fun admitted_range_price(
     pricer.range_price(lower, higher)
 }
 
-fun pot_for_liab(exposure: &StrikeExposure, liability: u64): u64 {
+fun pot_lb(exposure: &StrikeExposure, liability: u64): u64 {
     pmath::potential(
         exposure.config.inventory_impact_max_rate(),
         exposure.inventory_impact_scale,
@@ -896,12 +891,12 @@ fun liab_of(exposure: &StrikeExposure, max_payout: u64, total_payout: u64): u64 
 
 #[test_only]
 fun assert_admitted_mint_ticks(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64) {
-    assert!(exposure.is_admitted(lower_tick, higher_tick), EInvalidAdmissionTick);
+    assert!(exposure.is_adm(lower_tick, higher_tick), EInvalidAdmissionTick);
 }
 
 /// Whether each finite mint boundary sits on the admission grid or is the
 /// reference tick. The assert calls this, so the rule lives in one place.
-fun is_admitted(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64): bool {
+fun is_adm(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64): bool {
     let admission_multiple = exposure.admission_tick_size / exposure.tick_size;
     let lower_admitted =
         lower_tick == 0
@@ -916,16 +911,16 @@ fun is_admitted(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64): b
 
 /// Non-aborting form of `order`'s range-shape check, so a try path rejects a
 /// tick pair no order can encode instead of aborting at allocation.
-fun valid_range(lower_tick: u64, higher_tick: u64): bool {
+fun vl_rng(lower_tick: u64, higher_tick: u64): bool {
     let pos_inf_tick = constants::pos_inf_tick!();
     lower_tick < higher_tick
         && higher_tick <= pos_inf_tick
         && !(lower_tick == 0 && higher_tick == pos_inf_tick)
 }
 
-/// Non-aborting `order::chk_quantity`: a positive whole number of lots
+/// Non-aborting `order::ck_qty`: a positive whole number of lots
 /// that fits the order ID's lot field.
-fun valid_qty(quantity: u64): bool {
+fun vl_qty(quantity: u64): bool {
     let lot_size = constants::position_lot_size!();
     quantity > 0 && quantity % lot_size == 0 && quantity / lot_size <= order::max_quantity_lots!()
 }

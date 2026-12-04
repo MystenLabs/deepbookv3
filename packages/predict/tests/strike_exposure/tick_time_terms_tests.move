@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// Exposure helpers a delayed-execution resolve uses: the non-aborting entry
-/// band predicates, `try_terms` and its refund reasons, the post-trade
+/// band predicates, `try_tm` and its refund reasons, the post-trade
 /// liability reads behind resolve's no-cash check, the fill-time allocation that
 /// never creates a payout-tree node, and the non-aborting settled close.
 ///
@@ -115,7 +115,7 @@ fun try_mint_terms_matches_mint_terms_on_valid_inputs() {
 
     let expected_range = exposure.quote_mint_range(&pricer, STRIKE, pos_inf());
     let expected = exposure.mint_terms(expected_range, Q_A, Q_A);
-    let (terms, reason) = exposure.try_terms(
+    let (terms, reason) = exposure.try_tm(
         exposure.quote_mint_range(&pricer, STRIKE, pos_inf()),
         Q_A,
         Q_A,
@@ -148,7 +148,7 @@ fun try_mint_terms_reports_limits_for_unusable_sizes() {
     ];
     cases.do!(|sizes| {
         let range = exposure.quote_mint_range(&pricer, STRIKE, pos_inf());
-        let (terms, reason) = exposure.try_terms(range, sizes[0], sizes[1]);
+        let (terms, reason) = exposure.try_tm(range, sizes[0], sizes[1]);
         assert!(terms.is_none());
         assert_eq!(reason, REASON_LIMITS);
         assert_eq!(reason, constants::fill_reason_limits!());
@@ -166,7 +166,7 @@ fun try_mint_terms_reports_admission_below_the_minimum_premium() {
     let lot = constants::position_lot_size!();
 
     let range = exposure.quote_mint_range(&pricer, STRIKE, pos_inf());
-    let (terms, reason) = exposure.try_terms(range, lot, lot);
+    let (terms, reason) = exposure.try_tm(range, lot, lot);
 
     assert!(terms.is_none());
     assert_eq!(reason, REASON_ADMISSION);
@@ -175,7 +175,7 @@ fun try_mint_terms_reports_admission_below_the_minimum_premium() {
 }
 
 /// The aborting path checks the premium floor before the size, so a zero size
-/// aborts on the premium there, while `try_terms` reports it as a size
+/// aborts on the premium there, while `try_tm` reports it as a size
 /// (reason 1). Both reject the same input.
 #[test, expected_failure(abort_code = strike_exposure_config::EPremiumBelowMinimum)]
 fun mint_terms_aborts_on_a_zero_size() {
@@ -243,21 +243,21 @@ fun allocate_mint_order_existing_fills_over_ensured_nodes() {
     let pricer = fx.load_pricer_bundle(&oracle);
 
     // Placement creates the one finite boundary both ranges share.
-    exposure.ens_nodes(STRIKE, pos_inf());
-    assert_eq!(exposure.tree_nodes(), 1);
-    assert!(exposure.nodes_exist(STRIKE, pos_inf()));
-    assert!(exposure.nodes_exist(0, STRIKE));
+    exposure.ens_ns(STRIKE, pos_inf());
+    assert_eq!(exposure.tr_nds(), 1);
+    assert!(exposure.nds_ex(STRIKE, pos_inf()));
+    assert!(exposure.nds_ex(0, STRIKE));
 
     let terms_b = exposure.quote_mint_terms(&pricer, STRIKE, pos_inf(), 0, Q_B, true);
     let order_b = exposure.allocate(terms_b);
-    assert_eq!(order_b.id(), order::from_ticks(STRIKE, pos_inf(), Q_B, 0).id());
-    assert_eq!(exposure.tree_nodes(), 1);
+    assert_eq!(order_b.id(), order::frm_tk(STRIKE, pos_inf(), Q_B, 0).id());
+    assert_eq!(exposure.tr_nds(), 1);
     assert_eq!(exposure.payout_liability(), Q_B);
 
     let terms_a = exposure.quote_mint_terms(&pricer, 0, STRIKE, 0, Q_A, true);
     let order_a = exposure.allocate(terms_a);
-    assert_eq!(order_a.id(), order::from_ticks(0, STRIKE, Q_A, 1).id());
-    assert_eq!(exposure.tree_nodes(), 1);
+    assert_eq!(order_a.id(), order::frm_tk(0, STRIKE, Q_A, 1).id());
+    assert_eq!(exposure.tr_nds(), 1);
     // M = 3e9, T = 4e9: 3e9 + 1e9 / 2.
     assert_eq!(exposure.payout_liability(), LIABILITY_A_B);
 
@@ -279,7 +279,7 @@ fun allocate_mint_order_existing_with_terms_from_another_exposure_aborts() {
     let (mut fx, oracle, exposure) = fixture::setup(default_config(), IMPACT_SCALE);
     let mut other = fixture::other_exposure(&mut fx, default_config(), IMPACT_SCALE);
     let pricer = fx.load_pricer_bundle(&oracle);
-    other.ens_nodes(STRIKE, pos_inf());
+    other.ens_ns(STRIKE, pos_inf());
 
     let terms = exposure.quote_mint_terms(&pricer, STRIKE, pos_inf(), 0, Q_B, true);
     other.allocate(terms);

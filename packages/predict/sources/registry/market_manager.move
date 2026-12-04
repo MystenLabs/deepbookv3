@@ -160,8 +160,8 @@ public(package) fun cadence_config(
     propbook_underlying_id: u32,
     cadence_id: u8,
 ): CadenceConfig {
-    let cadence_index = cad_index(periods, cadence_id);
-    manager.und_config(propbook_underlying_id).cad_at(cadence_index)
+    let cadence_index = cd_idx(periods, cadence_id);
+    manager.und_cf(propbook_underlying_id).cad_at(cadence_index)
 }
 
 /// Return every deployment policy for one underlying, one entry per cadence in
@@ -171,7 +171,7 @@ public(package) fun cadence_configs(
     periods: &vector<u64>,
     propbook_underlying_id: u32,
 ): vector<CadenceConfig> {
-    let underlying = manager.und_config(propbook_underlying_id);
+    let underlying = manager.und_cf(propbook_underlying_id);
     vector::tabulate!(periods.length(), |cadence_index| underlying.cad_at(cadence_index))
 }
 
@@ -189,8 +189,8 @@ public(package) fun next_deploy(
     cadence_id: u8,
     clock: &Clock,
 ): DeployableMarket {
-    let cadence_index = cad_index(periods, cadence_id);
-    let underlying = manager.und_config(propbook_underlying_id);
+    let cadence_index = cd_idx(periods, cadence_id);
+    let underlying = manager.und_cf(propbook_underlying_id);
     let cadence = underlying.cad_at(cadence_index);
     assert!(cadence.window_size > 0, ECadenceDisabled);
 
@@ -204,7 +204,7 @@ public(package) fun next_deploy(
     while (expiry <= window_end) {
         let key = MarketKey { propbook_underlying_id, expiry };
         if (
-            rank_overlap(underlying, periods, period_ms, expiry)
+            rk_ovl(underlying, periods, period_ms, expiry)
                 || manager.market_ids.contains(key)
         ) {
             expiry = expiry + period_ms;
@@ -241,8 +241,8 @@ public(package) fun admission_tick_size(deployable: &DeployableMarket): u64 {
     deployable.cadence.admission_tick_size
 }
 
-public(package) fun cad_period(periods: &vector<u64>, cadence_id: u8): u64 {
-    periods[cad_index(periods, cadence_id)]
+public(package) fun cd_per(periods: &vector<u64>, cadence_id: u8): u64 {
+    periods[cd_idx(periods, cadence_id)]
 }
 
 /// The cadence table every registry starts with: the six built-in cadences'
@@ -261,7 +261,7 @@ public(package) fun base_per(): vector<u64> {
 /// Append a cadence period to the table and return its cadence ID. The period must
 /// be a positive whole number of resolution periods (the settlement grid), at most
 /// one year, and not already in the table, and the table must have room.
-public(package) fun add_period(periods: &mut vector<u64>, period_ms: u64): u8 {
+public(package) fun ad_per(periods: &mut vector<u64>, period_ms: u64): u8 {
     assert!(
         period_ms > 0
             && period_ms % constants::resolution_period_ms!() == 0
@@ -274,11 +274,11 @@ public(package) fun add_period(periods: &mut vector<u64>, period_ms: u64): u8 {
     (periods.length() - 1) as u8
 }
 
-public(package) fun max_alloc(deployable: &DeployableMarket): u64 {
+public(package) fun mx_alc(deployable: &DeployableMarket): u64 {
     deployable.cadence.max_expiry_allocation
 }
 
-public(package) fun init_cash(deployable: &DeployableMarket): u64 {
+public(package) fun in_csh(deployable: &DeployableMarket): u64 {
     deployable.cadence.initial_expiry_cash
 }
 
@@ -292,14 +292,14 @@ public(package) fun register_underlying(manager: &mut MarketManager, propbook_un
         .add(
             propbook_underlying_id,
             UnderlyingMarketConfig {
-                cadences: vector::tabulate!(base_per().length(), |_| cad_disabled()),
+                cadences: vector::tabulate!(base_per().length(), |_| cd_off()),
                 last_deployed_expiries: vector::tabulate!(base_per().length(), |_| 0),
             },
         );
 }
 
 /// Set one underlying's terms for one cadence. The sum of the underlying's enabled
-/// windows may not rise above `constants::max_live_expiry_markets` (see `win_sum_ok`).
+/// windows may not rise above `constants::max_live_expiry_markets` (see `wsm_ok`).
 public(package) fun set_template_cadence_config(
     manager: &mut MarketManager,
     periods: &vector<u64>,
@@ -319,12 +319,12 @@ public(package) fun set_template_cadence_config(
         window_size,
     };
     chk_cadence(&config);
-    let cadence_index = cad_index(periods, cadence_id);
-    let underlying = manager.und_cfg_mut(propbook_underlying_id);
+    let cadence_index = cd_idx(periods, cadence_id);
+    let underlying = manager.und_mt(propbook_underlying_id);
     let old_sum = underlying.win_sum();
     underlying.pad_rows(cadence_index + 1);
     *&mut underlying.cadences[cadence_index] = config;
-    assert!(win_sum_ok(old_sum, underlying.win_sum()), ECadenceWindowBudgetExceeded);
+    assert!(wsm_ok(old_sum, underlying.win_sum()), ECadenceWindowBudgetExceeded);
 }
 
 public(package) fun note_expiry(
@@ -335,18 +335,18 @@ public(package) fun note_expiry(
     expiry: u64,
     expiry_market_id: ID,
 ) {
-    let cadence_index = cad_index(periods, cadence_id);
+    let cadence_index = cd_idx(periods, cadence_id);
     // Preserve grid alignment and monotonic cadence watermarks at persistence.
     assert!(expiry % periods[cadence_index] == 0, EInvalidDeploymentExpiry);
     assert!(
-        expiry > manager.und_config(propbook_underlying_id).mark_at(cadence_index),
+        expiry > manager.und_cf(propbook_underlying_id).mark_at(cadence_index),
         EInvalidDeploymentExpiry,
     );
 
     let key = MarketKey { propbook_underlying_id, expiry };
     assert!(!manager.market_ids.contains(key), EMarketAlreadyCreated);
     manager.market_ids.add(key, expiry_market_id);
-    let underlying = manager.und_cfg_mut(propbook_underlying_id);
+    let underlying = manager.und_mt(propbook_underlying_id);
     underlying.pad_rows(cadence_index + 1);
     *&mut underlying.last_deployed_expiries[cadence_index] = expiry;
 }
@@ -357,26 +357,23 @@ public(package) fun note_expiry(
 /// a live market past the cap, so this bounds steady-state creation; it does not count
 /// markets an earlier, larger window already created. A sum already over the cap (set
 /// before this check existed) may only shrink or stay.
-public(package) fun win_sum_ok(old_sum: u64, new_sum: u64): bool {
+public(package) fun wsm_ok(old_sum: u64, new_sum: u64): bool {
     new_sum <= constants::max_live_expiry_markets!() || new_sum <= old_sum
 }
 
 // === Private Functions ===
 
-fun und_config(manager: &MarketManager, propbook_underlying_id: u32): &UnderlyingMarketConfig {
+fun und_cf(manager: &MarketManager, propbook_underlying_id: u32): &UnderlyingMarketConfig {
     assert!(manager.underlying_configs.contains(propbook_underlying_id), EUnderlyingNotRegistered);
     manager.underlying_configs.borrow(propbook_underlying_id)
 }
 
-fun und_cfg_mut(
-    manager: &mut MarketManager,
-    propbook_underlying_id: u32,
-): &mut UnderlyingMarketConfig {
+fun und_mt(manager: &mut MarketManager, propbook_underlying_id: u32): &mut UnderlyingMarketConfig {
     assert!(manager.underlying_configs.contains(propbook_underlying_id), EUnderlyingNotRegistered);
     manager.underlying_configs.borrow_mut(propbook_underlying_id)
 }
 
-fun cad_disabled(): CadenceConfig {
+fun cd_off(): CadenceConfig {
     CadenceConfig {
         tick_size: 0,
         admission_tick_size: 0,
@@ -386,14 +383,14 @@ fun cad_disabled(): CadenceConfig {
     }
 }
 
-fun cad_index(periods: &vector<u64>, cadence_id: u8): u64 {
+fun cd_idx(periods: &vector<u64>, cadence_id: u8): u64 {
     assert!((cadence_id as u64) < periods.length(), EInvalidCadence);
     (cadence_id as u64)
 }
 
 fun cad_at(underlying: &UnderlyingMarketConfig, cadence_index: u64): CadenceConfig {
     if (cadence_index < underlying.cadences.length()) underlying.cadences[cadence_index]
-    else cad_disabled()
+    else cd_off()
 }
 
 fun mark_at(underlying: &UnderlyingMarketConfig, cadence_index: u64): u64 {
@@ -411,7 +408,7 @@ fun win_sum(underlying: &UnderlyingMarketConfig): u64 {
 /// Extend an underlying's rows to `count` cadences, new rows disabled with a zero
 /// watermark.
 fun pad_rows(underlying: &mut UnderlyingMarketConfig, count: u64) {
-    while (underlying.cadences.length() < count) underlying.cadences.push_back(cad_disabled());
+    while (underlying.cadences.length() < count) underlying.cadences.push_back(cd_off());
     while (underlying.last_deployed_expiries.length() < count) {
         underlying.last_deployed_expiries.push_back(0)
     };
@@ -441,8 +438,8 @@ fun chk_cadence(config: &CadenceConfig) {
             && window_size > 0,
         EInvalidCadenceConfig,
     );
-    config_constants::chk_ticks(tick_size);
-    config_constants::chk_ticks(admission_tick_size);
+    config_constants::ck_tks(tick_size);
+    config_constants::ck_tks(admission_tick_size);
     assert!(admission_tick_size >= tick_size, EInvalidCadenceConfig);
     assert!(admission_tick_size % tick_size == 0, EInvalidCadenceConfig);
     config_constants::chk_cad(window_size);
@@ -451,7 +448,7 @@ fun chk_cadence(config: &CadenceConfig) {
 
 /// Whether an enabled cadence with a period longer than `period_ms` owns `expiry`,
 /// i.e. its period divides it. Rows past the underlying's stored length are disabled.
-fun rank_overlap(
+fun rk_ovl(
     underlying: &UnderlyingMarketConfig,
     periods: &vector<u64>,
     period_ms: u64,
@@ -478,5 +475,5 @@ fun rank_overlap(
 /// Stored row count for one underlying. Package versions before the cadence table
 /// abort on rows past the six built-ins, so tests pin when rows grow.
 public fun stored_rows_for_testing(manager: &MarketManager, propbook_underlying_id: u32): u64 {
-    manager.und_config(propbook_underlying_id).cadences.length()
+    manager.und_cf(propbook_underlying_id).cadences.length()
 }

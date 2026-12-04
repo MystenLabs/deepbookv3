@@ -54,7 +54,7 @@ fun send_and_receive_track_profit_basis() {
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    assert_eq!(ledger.init_cash(id), INITIAL_EXPIRY_CASH);
+    assert_eq!(ledger.in_csh(id), INITIAL_EXPIRY_CASH);
 
     // Fund 700 into the expiry: debits += 700, idle 1000 -> 300.
     ledger.idle_in(balance::create_for_testing<USDC>(1000));
@@ -69,7 +69,7 @@ fun send_and_receive_track_profit_basis() {
     assert_eq!(ledger.idle_balance(), 550);
 
     // Net funding room mirrors the two moves: 1000 cap - (700 sent - 250 returned).
-    assert_eq!(ledger.avail_fund(id), 550);
+    assert_eq!(ledger.av_fnd(id), 550);
 
     destroy(ledger);
 }
@@ -415,7 +415,7 @@ fun reading_unregistered_expiry_funding_aborts() {
     let ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
 
-    let _ = ledger.avail_fund(id);
+    let _ = ledger.av_fnd(id);
 
     abort 999
 }

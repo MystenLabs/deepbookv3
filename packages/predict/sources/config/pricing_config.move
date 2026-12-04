@@ -60,12 +60,12 @@ public(package) fun set_use_pyth_spot_for_forward(config: &mut PricingConfig, en
 }
 
 public(package) fun set_pyth_spot_freshness_ms(config: &mut PricingConfig, value: u64) {
-    config_constants::chk_pyage(value);
+    config_constants::ck_pya(value);
     config.pyth_spot_freshness_ms = value;
 }
 
 public(package) fun set_block_scholes_price_freshness_ms(config: &mut PricingConfig, value: u64) {
-    config_constants::chk_bs_age(value);
+    config_constants::ck_bsa(value);
     config.block_scholes_price_freshness_ms = value;
 }
 

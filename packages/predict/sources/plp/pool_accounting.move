@@ -125,39 +125,39 @@ public(package) fun pending_protocol_profit(ledger: &Ledger): u64 {
 }
 
 /// Return the USDC pool allocation cap snapshotted for one expiry.
-public(package) fun max_alloc(ledger: &Ledger, expiry_market_id: ID): u64 {
-    ledger.chk_expiry(expiry_market_id);
+public(package) fun mx_alc(ledger: &Ledger, expiry_market_id: ID): u64 {
+    ledger.ck_exp(expiry_market_id);
     ledger.registered_expiries.borrow(expiry_market_id).max_expiry_allocation
 }
 
 /// Return the minimum USDC cash target snapshotted for one expiry.
-public(package) fun init_cash(ledger: &Ledger, expiry_market_id: ID): u64 {
-    ledger.chk_expiry(expiry_market_id);
+public(package) fun in_csh(ledger: &Ledger, expiry_market_id: ID): u64 {
+    ledger.ck_exp(expiry_market_id);
     ledger.registered_expiries.borrow(expiry_market_id).initial_expiry_cash
 }
 
 /// Return the lifetime USDC the pool has sent into one expiry.
-public(package) fun sent_cash(ledger: &Ledger, expiry_market_id: ID): u64 {
-    ledger.chk_expiry(expiry_market_id);
+public(package) fun snt_c(ledger: &Ledger, expiry_market_id: ID): u64 {
+    ledger.ck_exp(expiry_market_id);
     ledger.registered_expiries.borrow(expiry_market_id).sent_to_expiry
 }
 
 /// Return the lifetime USDC one expiry has returned to the pool.
 public(package) fun received(ledger: &Ledger, expiry_market_id: ID): u64 {
-    ledger.chk_expiry(expiry_market_id);
+    ledger.ck_exp(expiry_market_id);
     ledger.registered_expiries.borrow(expiry_market_id).received_from_expiry
 }
 
 /// Return remaining net USDC the pool may fund into one expiry under its
 /// snapshotted allocation cap.
-public(package) fun avail_fund(ledger: &Ledger, expiry_market_id: ID): u64 {
-    ledger.chk_expiry(expiry_market_id);
+public(package) fun av_fnd(ledger: &Ledger, expiry_market_id: ID): u64 {
+    ledger.ck_exp(expiry_market_id);
     let flow = ledger.registered_expiries.borrow(expiry_market_id);
     flow.max_expiry_allocation.saturating_sub(net_funding(flow))
 }
 
 /// Abort unless this expiry is registered to the pool.
-public(package) fun chk_expiry(ledger: &Ledger, expiry_market_id: ID) {
+public(package) fun ck_exp(ledger: &Ledger, expiry_market_id: ID) {
     assert!(ledger.registered_expiries.contains(expiry_market_id), EUnknownRegisteredExpiry);
 }
 
@@ -200,7 +200,7 @@ public(package) fun reg_exp(
 
 /// Remove an expiry from active valuation if present, returning whether it was active.
 public(package) fun deactivate(ledger: &mut Ledger, expiry_market_id: ID): bool {
-    ledger.chk_expiry(expiry_market_id);
+    ledger.ck_exp(expiry_market_id);
     let idx = ledger.active_expiry_markets.find_index!(|m| m.expiry_market_id == expiry_market_id);
     if (idx.is_none()) return false;
     ledger.active_expiry_markets.swap_remove(idx.destroy_some());
@@ -213,7 +213,7 @@ public(package) fun idle_in(ledger: &mut Ledger, cash: Balance<USDC>) {
 }
 
 /// Split idle USDC.
-public(package) fun take_idle(ledger: &mut Ledger, amount: u64): Balance<USDC> {
+public(package) fun tk_idl(ledger: &mut Ledger, amount: u64): Balance<USDC> {
     ledger.idle_balance.split(amount)
 }
 
@@ -225,7 +225,7 @@ public(package) fun send_exp(
     amount: u64,
 ): Balance<USDC> {
     if (amount == 0) return balance::zero();
-    ledger.note_sent(expiry_market_id, amount);
+    ledger.nt_snt(expiry_market_id, amount);
     ledger.idle_balance.split(amount)
 }
 
@@ -237,7 +237,7 @@ public(package) fun note_alloc(
     expiry_market_id: ID,
     requested_amount: u64,
 ): (u64, u64) {
-    ledger.chk_expiry(expiry_market_id);
+    ledger.ck_exp(expiry_market_id);
     let flow = ledger.registered_expiries.borrow_mut(expiry_market_id);
     assert!(!flow.terminal_accounting_started, ETerminalAccountingStarted);
     // Registration starts allocated at zero. Every update adds at most the
@@ -256,7 +256,7 @@ public(package) fun exp_in(ledger: &mut Ledger, cash: Balance<USDC>, expiry_mark
         return 0
     };
     ledger.idle_balance.join(cash);
-    ledger.note_recv(expiry_market_id, amount);
+    ledger.nt_rcv(expiry_market_id, amount);
     amount
 }
 
@@ -265,10 +265,10 @@ public(package) fun exp_in(ledger: &mut Ledger, cash: Balance<USDC>, expiry_mark
 /// before more profit is recognized. Materialization is forward-only: a later
 /// loss does not reduce profit recognized from an earlier expiry.
 public(package) fun materialize(ledger: &mut Ledger, expiry_market_id: ID): u64 {
-    ledger.chk_expiry(expiry_market_id);
+    ledger.ck_exp(expiry_market_id);
     let (initial_loss, profit) = {
         let flow = ledger.registered_expiries.borrow_mut(expiry_market_id);
-        let initial_loss = start_term(flow);
+        let initial_loss = st_trm(flow);
         let received = flow.received_from_expiry;
         let profit = if (received > flow.terminal_received_watermark) {
             let profit = received - flow.terminal_received_watermark;
@@ -313,9 +313,9 @@ public(package) fun prof_out(ledger: &mut Ledger, amount: u64): Balance<USDC> {
     ledger.pend_out()
 }
 
-fun note_sent(ledger: &mut Ledger, expiry_market_id: ID, amount: u64) {
+fun nt_snt(ledger: &mut Ledger, expiry_market_id: ID, amount: u64) {
     if (amount == 0) return;
-    ledger.chk_expiry(expiry_market_id);
+    ledger.ck_exp(expiry_market_id);
     let flow = ledger.registered_expiries.borrow_mut(expiry_market_id);
     assert!(!flow.terminal_accounting_started, ETerminalAccountingStarted);
     let current_net_funding = net_funding(flow);
@@ -324,9 +324,9 @@ fun note_sent(ledger: &mut Ledger, expiry_market_id: ID, amount: u64) {
     ledger.profit_basis_debits = ledger.profit_basis_debits + amount;
 }
 
-fun note_recv(ledger: &mut Ledger, expiry_market_id: ID, amount: u64) {
+fun nt_rcv(ledger: &mut Ledger, expiry_market_id: ID, amount: u64) {
     if (amount == 0) return;
-    ledger.chk_expiry(expiry_market_id);
+    ledger.ck_exp(expiry_market_id);
     let flow = ledger.registered_expiries.borrow_mut(expiry_market_id);
     flow.received_from_expiry = flow.received_from_expiry + amount;
     ledger.profit_basis_credits = ledger.profit_basis_credits + amount;
@@ -339,7 +339,7 @@ fun net_funding(flow: &RegisteredExpiry): u64 {
 /// Latch terminal accounting on first call and return the expiry's opening net
 /// loss (sent over received). Sets the received watermark so the normal
 /// received-delta path in `materialize` recognizes only later gains.
-fun start_term(flow: &mut RegisteredExpiry): u64 {
+fun st_trm(flow: &mut RegisteredExpiry): u64 {
     if (flow.terminal_accounting_started) {
         return 0
     };

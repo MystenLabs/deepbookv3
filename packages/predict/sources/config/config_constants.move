@@ -208,7 +208,7 @@ public(package) fun chk_sup(value: u64) {
     assert!(value >= min_plp_fee_rate!() && value <= max_plp_fee_rate!(), EInvalidPlpSupplyFeeRate);
 }
 
-public(package) fun chk_wd_fee(value: u64) {
+public(package) fun ck_wdf(value: u64) {
     assert!(
         value >= min_plp_fee_rate!() && value <= max_plp_fee_rate!(),
         EInvalidPlpWithdrawFeeRate,
@@ -314,7 +314,7 @@ public(package) macro fun max_backing_buffer_lambda(): u64 {
     fixed_math::math::float_scaling!()
 }
 
-public(package) fun chk_lambda(value: u64) {
+public(package) fun ck_lam(value: u64) {
     assert!(
         value >= min_backing_buffer_lambda!() && value <= max_backing_buffer_lambda!(),
         EInvalidBackingBufferLambda,
@@ -336,7 +336,7 @@ public(package) macro fun max_inventory_impact_max_rate(): u64 {
     fixed_math::math::float_scaling!()
 }
 
-public(package) fun chk_impact(value: u64) {
+public(package) fun ck_imp(value: u64) {
     assert!(
         value >= min_inventory_impact_max_rate!()
             && value <= max_inventory_impact_max_rate!(),
@@ -408,7 +408,7 @@ public(package) fun chk_mult(value: u64) {
     );
 }
 
-public(package) fun chk_ticks(value: u64) {
+public(package) fun ck_tks(value: u64) {
     assert!(
         value > 0 && value % deepbook_predict::constants::market_tick_size_unit!() == 0,
         EInvalidMarketTickSize,
@@ -489,7 +489,7 @@ public(package) macro fun max_pyth_spot_freshness_ms(): u64 {
     deepbook_predict::constants::one_minute_ms!()
 }
 
-public(package) fun chk_pyage(value: u64) {
+public(package) fun ck_pya(value: u64) {
     assert!(
         value >= min_pyth_spot_freshness_ms!() && value <= max_pyth_spot_freshness_ms!(),
         EInvalidPythSpotFreshnessMs,
@@ -509,7 +509,7 @@ public(package) macro fun max_block_scholes_price_freshness_ms(): u64 {
     deepbook_predict::constants::one_minute_ms!()
 }
 
-public(package) fun chk_bs_age(value: u64) {
+public(package) fun ck_bsa(value: u64) {
     assert!(
         value >= min_block_scholes_price_freshness_ms!()
             && value <= max_block_scholes_price_freshness_ms!(),

@@ -72,19 +72,19 @@ fun prefix_limit_tick_can_exceed_the_encodable_tick_domain() {
     assert_eq!(range_codec::limit_tick(settlement, TICK_SIZE), POS_INF_TICK + 5);
 }
 
-// === grid_tick (reference grid snap = floor(spot / tick_size)) ===
+// === grd_tk (reference grid snap = floor(spot / tick_size)) ===
 
 #[test]
 fun grid_tick_floors_a_spot_to_its_containing_tick() {
     // Exact multiple: a spot on a tick boundary is that tick.
-    assert_eq!(range_codec::grid_tick(150_000_000_000, TICK_SIZE), 150);
+    assert_eq!(range_codec::grd_tk(150_000_000_000, TICK_SIZE), 150);
     // One raw unit above a boundary still floors to the same tick — the opposite
     // rounding from prefix_limit_tick, which is a strict-inequality boundary.
-    assert_eq!(range_codec::grid_tick(150_000_000_001, TICK_SIZE), 150);
+    assert_eq!(range_codec::grd_tk(150_000_000_001, TICK_SIZE), 150);
     // One raw unit below a boundary floors to the previous tick.
-    assert_eq!(range_codec::grid_tick(149_999_999_999, TICK_SIZE), 149);
+    assert_eq!(range_codec::grd_tk(149_999_999_999, TICK_SIZE), 149);
     // A sub-tick spot floors to tick 0.
-    assert_eq!(range_codec::grid_tick(1, TICK_SIZE), 0);
+    assert_eq!(range_codec::grd_tk(1, TICK_SIZE), 0);
 }
 
 // === in_range (the half-open (lower, higher] winner test) ===

@@ -3,7 +3,7 @@
 
 /// The fee-band template on `ProtocolConfig`: the admin setter's validation
 /// envelope, its `FeeBandsUpdated` post-state event, and the multiplier a market
-/// looks up in the copy it takes at creation (`bands_to` then `band_mult`).
+/// looks up in the copy it takes at creation (`bands_to` then `bnd_ml`).
 /// Bands are `[low, high)` over the contract price, in FLOAT_SCALING; a price
 /// outside every band gets 1x. `order_flow_tests` covers the fee a fill charges
 /// with it.
@@ -68,7 +68,7 @@ fun finish(scenario: Scenario, admin_cap: AdminCap, config: ProtocolConfig, cloc
 fun mult_at(config: &ProtocolConfig, scenario: &mut Scenario, price: u64): u64 {
     let mut id = object::new(scenario.ctx());
     config.bands_to(&mut id);
-    let mult = protocol_config::band_mult(&id, price);
+    let mult = protocol_config::bnd_ml(&id, price);
     id.delete();
     mult
 }
@@ -142,7 +142,7 @@ fun a_copy_keeps_the_template_it_was_taken_from() {
     let mut earlier = object::new(scenario.ctx());
     config.bands_to(&mut earlier);
     set(&mut config, &admin_cap, vector[ZERO_PRICE, ONE_DOLLAR, THREE_X], &clock);
-    assert_eq!(protocol_config::band_mult(&earlier, FIFTY_CENTS), TWO_X);
+    assert_eq!(protocol_config::bnd_ml(&earlier, FIFTY_CENTS), TWO_X);
     assert_eq!(mult_at(&config, &mut scenario, FIFTY_CENTS), THREE_X);
     earlier.delete();
     finish(scenario, admin_cap, config, clock);

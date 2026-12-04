@@ -260,7 +260,7 @@ public fun up_price(pricer: &Pricer, strike: Strike): u64 {
 /// Return both boundary probabilities for `(lower, higher]`. Use `probability()`
 /// for the combined range probability; absent boundaries are infinite sentinels.
 public fun range_price(pricer: &Pricer, lower: Strike, higher: Strike): RangePrice {
-    let (price, abort_code) = eval_range(pricer, lower, higher);
+    let (price, abort_code) = ev_rng(pricer, lower, higher);
     assert!(price.is_some(), abort_code);
     price.destroy_some()
 }
@@ -293,15 +293,15 @@ public(package) fun pyth_ts(pricer: &Pricer): u64 {
     pricer.pyth_spot_source_timestamp_ms
 }
 
-public(package) fun bs_spot_ts(pricer: &Pricer): u64 {
+public(package) fun bs_sts(pricer: &Pricer): u64 {
     pricer.block_scholes_spot_source_timestamp_ms
 }
 
-public(package) fun bs_fwd_ts(pricer: &Pricer): u64 {
+public(package) fun bs_fts(pricer: &Pricer): u64 {
     pricer.block_scholes_forward_source_timestamp_ms
 }
 
-public(package) fun bs_svi_ts(pricer: &Pricer): u64 {
+public(package) fun bs_vts(pricer: &Pricer): u64 {
     pricer.block_scholes_svi_source_timestamp_ms
 }
 
@@ -450,7 +450,7 @@ public(package) fun pyth_source_id(snapshot: &VolSnapshot): u32 {
 
 /// Whether a committed Pyth `spot` is pricing-safe: positive and at most
 /// Predict's ceiling, which keeps `pricer_at`'s re-anchored forward inside `u64`.
-public(package) fun safe_spot(spot: u64): bool {
+public(package) fun sf_spt(spot: u64): bool {
     spot > 0 && spot <= max_pricing_spot!()
 }
 
@@ -484,7 +484,7 @@ public(package) fun pricer_at(
         snapshot.bs_spot,
     ).destroy_with_default(0);
     if (forward == 0) return option::none();
-    let pricer = pricer_of(
+    let pricer = prc_of(
         snapshot,
         &svi_for(market_uid, snapshot),
         expiry_market_id,
@@ -508,8 +508,8 @@ public(package) fun try_up_price(pricer: &Pricer, strike: Strike): Option<u64> {
 
 /// Non-aborting `range_price`, under the same rule as `try_up_price`. An empty
 /// range (`lower >= higher`) is `none` too.
-public(package) fun try_range(pricer: &Pricer, lower: Strike, higher: Strike): Option<RangePrice> {
-    let (price, _) = eval_range(pricer, lower, higher);
+public(package) fun try_rg(pricer: &Pricer, lower: Strike, higher: Strike): Option<RangePrice> {
+    let (price, _) = ev_rng(pricer, lower, higher);
     price
 }
 
@@ -565,13 +565,13 @@ public(package) fun exact_spot(
 /// Validate the canonical Block Scholes value-store binding and read its exact spot at
 /// `source_timestamp_ms`. Missing, zero, and values outside Predict's settlement width remain
 /// unavailable so the permissionless settlement flow can retry without aborting.
-public(package) fun bs_spot_at(
+public(package) fun bs_sat(
     propbook_registry: &OracleRegistry,
     bs_values: &BlockScholesValueStore,
     propbook_underlying_id: u32,
     source_timestamp_ms: u64,
 ): Option<u64> {
-    let binding = bs_binding(propbook_registry, propbook_underlying_id);
+    let binding = bs_bnd(propbook_registry, propbook_underlying_id);
     assert!(
         binding.block_scholes_value_store_id() == bs_values.value_store_id(),
         EWrongBlockScholesValueStore,
@@ -595,7 +595,7 @@ fun chk_oracles(
     bs_svi: &BlockScholesSVIStore,
 ) {
     chk_pyth(propbook_registry, propbook_underlying_id, pyth);
-    let block_scholes_binding = bs_binding(
+    let block_scholes_binding = bs_bnd(
         propbook_registry,
         propbook_underlying_id,
     );
@@ -609,10 +609,7 @@ fun chk_oracles(
     );
 }
 
-fun bs_binding(
-    propbook_registry: &OracleRegistry,
-    propbook_underlying_id: u32,
-): BlockScholesStorePair {
+fun bs_bnd(propbook_registry: &OracleRegistry, propbook_underlying_id: u32): BlockScholesStorePair {
     let binding = propbook_registry.propbook_block_scholes_store_pair_for_underlying(
         propbook_underlying_id,
     );
@@ -652,7 +649,7 @@ fun resolve_live(
     clock: &Clock,
     ctx: &TxContext,
 ): (VolSnapshot, Pricer, PricingSVI, bool) {
-    let (snapshot, svi, precise) = read_inputs(config, pyth, bs_values, bs_svi, expiry, clock, ctx);
+    let (snapshot, svi, precise) = rd_inp(config, pyth, bs_values, bs_svi, expiry, clock, ctx);
 
     // Read whatever the config does with it: the Pyth observation is retained on
     // every `Pricer` for trade-event provenance, including while
@@ -676,7 +673,7 @@ fun resolve_live(
             )
     ) {
         let pyth_spot = pyth_spot.destroy_some();
-        chk_not_tx(&pyth_spot.read_writer_digest(), ctx);
+        ck_ntx(&pyth_spot.read_writer_digest(), ctx);
         let spot = pyth_spot.read_value();
         assert!(spot <= max_pricing_spot!(), EPythSpotInvalid);
         // The re-anchored forward may exceed the input spot ceiling. The basis and
@@ -684,7 +681,7 @@ fun resolve_live(
         forward = math::mul_div_down(spot, snapshot.bs_forward, snapshot.bs_spot);
     };
 
-    let pricer = pricer_of(
+    let pricer = prc_of(
         &snapshot,
         &svi,
         expiry_market_id,
@@ -703,7 +700,7 @@ fun resolve_live(
 /// envelope. The live pricer and the queue's snapshot both validate through here.
 /// Also returns the raw tuple with `a` and `b` at 1e18, and whether the store signed
 /// them there (18 decimals) rather than at 1e9.
-fun read_inputs(
+fun rd_inp(
     config: &PricingConfig,
     pyth: &PythFeed,
     bs_values: &BlockScholesValueStore,
@@ -715,11 +712,11 @@ fun read_inputs(
     let bs_forward_read = bs_values.forward(expiry);
     assert!(bs_forward_read.is_some(), EBlockScholesPriceUnavailable);
     let bs_forward_read = bs_forward_read.destroy_some();
-    chk_not_tx(&bs_forward_read.read_writer_digest(), ctx);
+    ck_ntx(&bs_forward_read.read_writer_digest(), ctx);
     let bs_spot_read = bs_values.recent_spot_at(bs_forward_read.read_source_timestamp_ms());
     assert!(bs_spot_read.is_some(), EBlockScholesPriceUnavailable);
     let bs_spot_read = bs_spot_read.destroy_some();
-    chk_not_tx(&bs_spot_read.read_writer_digest(), ctx);
+    ck_ntx(&bs_spot_read.read_writer_digest(), ctx);
     // Freshness reads the provider's per-update source timestamp: `value_timestamp` for spot and
     // forward, and `svi_timestamp` for SVI. A newer batch carrying an unchanged update cannot
     // refresh pricing. The same source timestamp is snapshotted below, so trade events report the
@@ -749,7 +746,7 @@ fun read_inputs(
     let svi_read = bs_svi.svi(expiry);
     assert!(svi_read.is_some(), EBlockScholesSVIUnavailable);
     let svi_read = svi_read.destroy_some();
-    chk_not_tx(&svi_read.read_writer_digest(), ctx);
+    ck_ntx(&svi_read.read_writer_digest(), ctx);
     // One clock serves every job: the SVI source timestamp the freshness gate accepts is also the
     // roll-down anchor and the snapshot trade events emit, so the parameters, their anchor, and
     // the reported clock always come from the same read. The gate's `source_timestamp <= now` bound
@@ -811,7 +808,7 @@ fun read_inputs(
     (snapshot, svi, precise)
 }
 
-fun chk_not_tx(writer_digest: &vector<u8>, ctx: &TxContext) {
+fun ck_ntx(writer_digest: &vector<u8>, ctx: &TxContext) {
     assert!(writer_digest != ctx.digest(), EOracleWrittenInThisTransaction);
 }
 
@@ -888,7 +885,7 @@ fun narrow_input(value: u128, precise: bool): u64 {
 /// Build a `Pricer` on `forward` from validated inputs, with the SVI rolled down to
 /// `priced_at_ms`. The live load prices at the clock and `pricer_at` at a committed
 /// tick, so both marks come from one assembly.
-fun pricer_of(
+fun prc_of(
     snapshot: &VolSnapshot,
     svi: &PricingSVI,
     expiry_market_id: ID,
@@ -967,7 +964,7 @@ fun var_ok(svi: &PricingSVI): bool {
 /// Evaluate `range_price` without aborting: the boundary prices, or `none` with the
 /// abort code `range_price` raises for the first failed precondition. The code is
 /// meaningless alongside a price.
-fun eval_range(pricer: &Pricer, lower: Strike, higher: Strike): (Option<RangePrice>, u64) {
+fun ev_rng(pricer: &Pricer, lower: Strike, higher: Strike): (Option<RangePrice>, u64) {
     if (lower.value() >= higher.value()) return (option::none(), EInvalidRange);
     let mut lower_up = option::none();
     if (!lower.is_ninf()) {

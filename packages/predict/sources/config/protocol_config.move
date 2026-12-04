@@ -114,7 +114,7 @@ public struct ProtocolConfig has key {
     /// `flush_seq`) only to discard a stale valuation stamp lazily; a pending
     /// market's snapshot state is captured, never recorded per trade (see `plp`).
     valuation_in_progress: bool,
-    /// True ONLY while the atomic snapshot stage is open — set by `open_snap`
+    /// True ONLY while the atomic snapshot stage is open — set by `op_snp`
     /// at `start_pool_valuation` and cleared by `end_snap` at
     /// `seal_valuation_snapshot`. Both live in one PTB (the `SnapshotStage` hot
     /// potato forces it), so this can never be observed across transactions: it
@@ -213,7 +213,7 @@ public fun referral_fee_rate(config: &ProtocolConfig): u64 {
 /// FLOAT_SCALING. `public` for SDK and devInspect reads: the quote already reports
 /// the subsidy it applied, but a client needs the rate to explain it.
 public fun fee_incentive_subsidy_rate(config: &ProtocolConfig): u64 {
-    config.u64_field_or(
+    config.u64_or(
         FeeIncentiveSubsidyRateKey(),
         config_constants::default_fee_incentive_subsidy_rate!(),
     )
@@ -224,7 +224,7 @@ public fun fee_incentive_subsidy_rate(config: &ProtocolConfig): u64 {
 /// trade's named fee capped at this value. `public` for SDK and devInspect reads,
 /// so an app can show the fee a trade will actually pay.
 public fun builder_fee_cap(config: &ProtocolConfig): u64 {
-    config.u64_field_or(BuilderFeeCapKey(), config_constants::default_builder_fee_cap!())
+    config.u64_or(BuilderFeeCapKey(), config_constants::default_builder_fee_cap!())
 }
 
 /// Return the live fee-incentive target rate: the share of an expiry's allocation
@@ -232,7 +232,7 @@ public fun builder_fee_cap(config: &ProtocolConfig): u64 {
 /// `public` for SDK and devInspect reads, so a client can tell how much a market
 /// can hold before reading its balance.
 public fun fee_incentive_live_target_rate(config: &ProtocolConfig): u64 {
-    config.u64_field_or(
+    config.u64_or(
         FeeIncentiveLiveTargetRateKey(),
         config_constants::default_fee_incentive_live_target_rate!(),
     )
@@ -243,7 +243,7 @@ public fun fee_incentive_live_target_rate(config: &ProtocolConfig): u64 {
 /// sponsor-funded incentives over its life, in FLOAT_SCALING. `public` for SDK and
 /// devInspect reads.
 public fun fee_incentive_lifetime_cap_rate(config: &ProtocolConfig): u64 {
-    config.u64_field_or(
+    config.u64_or(
         FeeIncentiveLifetimeCapRateKey(),
         config_constants::default_fee_incentive_lifetime_cap_rate!(),
     )
@@ -310,7 +310,7 @@ public fun set_template_fee_bands(
     if (config.id.exists_(FeeBandsKey())) {
         let _: vector<u64> = config.id.remove(FeeBandsKey());
     };
-    config_events::bands_upd(bands, clock.timestamp_ms());
+    config_events::bd_upd(bands, clock.timestamp_ms());
     if (!bands.is_empty()) config.id.add(FeeBandsKey(), bands);
 }
 
@@ -367,7 +367,7 @@ public fun set_template_backing_buffer_lambda(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_lambda(value);
+    config.strike_exposure_template_config.st_lam(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -383,7 +383,7 @@ public fun set_template_inventory_impact_max_rate(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_impact(value);
+    config.strike_exposure_template_config.st_imp(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -583,7 +583,7 @@ public fun set_no_trade_window_ms(
 /// Set whether trading is paused.
 public fun set_trading_paused(config: &mut ProtocolConfig, _admin_cap: &AdminCap, paused: bool) {
     config.chk_version();
-    config.put_paused(paused);
+    config.put_ps(paused);
 }
 
 /// Set the protocol-wide emergency freeze.
@@ -592,7 +592,7 @@ public fun set_trading_paused(config: &mut ProtocolConfig, _admin_cap: &AdminCap
 /// gate lives inside `chk_version`, so routing this through it would make an
 /// engaged freeze unclearable without a package upgrade — defeating the point.
 public fun set_frozen(config: &mut ProtocolConfig, _admin_cap: &AdminCap, frozen: bool) {
-    config.put_frozen(frozen);
+    config.put_fz(frozen);
 }
 
 /// Retired with `redeem_settled_permissionless`, the only call the keeper
@@ -786,7 +786,7 @@ public fun set_fee_incentive_live_target_rate(
     config.chk_version();
     config_constants::chk_live(rate);
     config.set_u64(FeeIncentiveLiveTargetRateKey(), rate);
-    config.rates_upd(clock);
+    config.rt_upd(clock);
 }
 
 /// Set the share of an expiry's allocation cap it may receive in sponsor-funded fee
@@ -806,7 +806,7 @@ public fun set_template_fee_incentive_lifetime_cap_rate(
     config.chk_version();
     config_constants::chk_life(rate);
     config.set_u64(FeeIncentiveLifetimeCapRateKey(), rate);
-    config.rates_upd(clock);
+    config.rt_upd(clock);
 }
 
 /// Set the fee charged on executed PLP supply fills. Admin-gated and validated
@@ -839,7 +839,7 @@ public fun set_plp_withdraw_fee_rate(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config_constants::chk_wd_fee(rate);
+    config_constants::ck_wdf(rate);
     config.plp_withdraw_fee_rate = rate;
     config_events::fee_upd(
         config.plp_supply_fee_rate,
@@ -862,7 +862,7 @@ public(package) fun wd_fee(config: &ProtocolConfig): u64 {
     config.plp_withdraw_fee_rate
 }
 
-public(package) fun rsv_share(config: &ProtocolConfig): u64 {
+public(package) fun rsv_sh(config: &ProtocolConfig): u64 {
     config.protocol_reserve_profit_share
 }
 
@@ -900,7 +900,7 @@ public(package) fun se_snap(config: &ProtocolConfig): StrikeExposureConfig {
 
 /// The multiplier of the band on `id` holding `price`, in FLOAT_SCALING; 1.0
 /// when no band holds it.
-public(package) fun band_mult(id: &UID, price: u64): u64 {
+public(package) fun bnd_ml(id: &UID, price: u64): u64 {
     if (id.exists_(FeeBandsKey())) {
         let bands: &vector<u64> = id.borrow(FeeBandsKey());
         let mut i = 0;
@@ -943,7 +943,7 @@ public(package) fun chk_flow<W: drop>(config: &ProtocolConfig) {
 /// nothing about the queue can run while an order waits. The cutover is a fixed
 /// version, not `current_version!()`, so a later upgrade keeps placement open
 /// before its own floor bump.
-public(package) fun chk_cutover(config: &ProtocolConfig) {
+public(package) fun ck_cov(config: &ProtocolConfig) {
     assert!(config.version_watermark >= constants::cutover_version!(), ECutoverNotReached);
 }
 
@@ -980,7 +980,7 @@ public(package) fun chk_version(config: &ProtocolConfig) {
 /// Intentionally omits the package-version gate: callers assert the version
 /// separately via `chk_version` when the flow is version-gated.
 public(package) fun chk_trading(config: &ProtocolConfig) {
-    config.chk_unpaused();
+    config.ck_unp();
 }
 
 /// Abort when `expiry_ms` is inside the no-trade window. The blocked region is
@@ -1026,14 +1026,14 @@ public(package) fun create_and_share(ctx: &mut TxContext): ID {
 
 /// Force `trading_paused = true` without admin authority. Reserved for
 /// `PauseCap` holders going through the registry; cannot be used to unpause.
-public(package) fun pause_all(config: &mut ProtocolConfig) {
-    config.put_paused(true);
+public(package) fun ps_all(config: &mut ProtocolConfig) {
+    config.put_ps(true);
 }
 
 /// Force `frozen = true` without admin authority. Reserved for `PauseCap`
 /// holders going through the registry; cannot be used to lift the freeze.
-public(package) fun freeze_all(config: &mut ProtocolConfig) {
-    config.put_frozen(true);
+public(package) fun fz_all(config: &mut ProtocolConfig) {
+    config.put_fz(true);
 }
 
 /// Begin a full-pool valuation: engage the in-flight flag for the flush's whole
@@ -1055,7 +1055,7 @@ public(package) fun end_val(config: &mut ProtocolConfig) {
 
 /// Open the atomic snapshot stage — set at `start_pool_valuation`, so any trade
 /// composed later in the same PTB aborts `ESnapshotInProgress`.
-public(package) fun open_snap(config: &mut ProtocolConfig) {
+public(package) fun op_snp(config: &mut ProtocolConfig) {
     config.snapshot_in_progress = true;
 }
 
@@ -1065,24 +1065,24 @@ public(package) fun end_snap(config: &mut ProtocolConfig) {
     config.snapshot_in_progress = false;
 }
 
-fun put_paused(config: &mut ProtocolConfig, paused: bool) {
+fun put_ps(config: &mut ProtocolConfig, paused: bool) {
     config.trading_paused = paused;
-    config_events::paused_upd(config.id(), paused);
+    config_events::ps_upd(config.id(), paused);
 }
 
-fun put_frozen(config: &mut ProtocolConfig, frozen: bool) {
+fun put_fz(config: &mut ProtocolConfig, frozen: bool) {
     config.frozen = frozen;
-    config_events::frozen_upd(config.id(), frozen);
+    config_events::fz_upd(config.id(), frozen);
 }
 
 /// Abort unless trading is not paused.
-fun chk_unpaused(config: &ProtocolConfig) {
+fun ck_unp(config: &ProtocolConfig) {
     assert!(!config.trading_paused, ETradingPaused);
 }
 
 /// Emit both fee-incentive allocation rates, sampled after the setter's write.
-fun rates_upd(config: &ProtocolConfig, clock: &Clock) {
-    config_events::rates_upd(
+fun rt_upd(config: &ProtocolConfig, clock: &Clock) {
+    config_events::rt_upd(
         config.fee_incentive_live_target_rate(),
         config.fee_incentive_lifetime_cap_rate(),
         clock.timestamp_ms(),
@@ -1091,7 +1091,7 @@ fun rates_upd(config: &ProtocolConfig, clock: &Clock) {
 
 /// Read a `u64` knob made tunable after deploy and stored in a dynamic field, or
 /// `default` when it has never been set.
-fun u64_field_or<K: copy + drop + store>(config: &ProtocolConfig, key: K, default: u64): u64 {
+fun u64_or<K: copy + drop + store>(config: &ProtocolConfig, key: K, default: u64): u64 {
     if (!config.id.exists_(key)) return default;
     *config.id.borrow(key)
 }

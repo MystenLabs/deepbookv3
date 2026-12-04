@@ -149,9 +149,9 @@ public(package) fun minted(
         referrer_account_id,
         onchain_timestamp_ms,
         pyth_spot_source_timestamp_ms: pricer.pyth_ts(),
-        block_scholes_spot_source_timestamp_ms: pricer.bs_spot_ts(),
-        block_scholes_forward_source_timestamp_ms: pricer.bs_fwd_ts(),
-        block_scholes_svi_source_timestamp_ms: pricer.bs_svi_ts(),
+        block_scholes_spot_source_timestamp_ms: pricer.bs_sts(),
+        block_scholes_forward_source_timestamp_ms: pricer.bs_fts(),
+        block_scholes_svi_source_timestamp_ms: pricer.bs_vts(),
     });
 }
 
@@ -189,9 +189,9 @@ public(package) fun redeemed(
         builder_code_id,
         onchain_timestamp_ms,
         pyth_spot_source_timestamp_ms: pricer.pyth_ts(),
-        block_scholes_spot_source_timestamp_ms: pricer.bs_spot_ts(),
-        block_scholes_forward_source_timestamp_ms: pricer.bs_fwd_ts(),
-        block_scholes_svi_source_timestamp_ms: pricer.bs_svi_ts(),
+        block_scholes_spot_source_timestamp_ms: pricer.bs_sts(),
+        block_scholes_forward_source_timestamp_ms: pricer.bs_fts(),
+        block_scholes_svi_source_timestamp_ms: pricer.bs_vts(),
     });
 }
 

@@ -325,7 +325,7 @@ fun cleanup(fx: OracleFixture, oracle: OracleBundle, harness: ExposureHarness) {
 
 fun impact_config(max_rate: u64, backing_buffer_lambda: u64): StrikeExposureConfig {
     let mut config = strike_exposure_config::new();
-    config.set_lambda(backing_buffer_lambda);
-    config.set_impact(max_rate);
+    config.st_lam(backing_buffer_lambda);
+    config.st_imp(max_rate);
     config
 }

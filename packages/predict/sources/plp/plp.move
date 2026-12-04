@@ -174,7 +174,7 @@ public struct PoolValuation has drop, store {
 /// Register PLP metadata and create the pool vault on package publish.
 fun init(witness: PLP, ctx: &mut TxContext) {
     let (_, metadata_cap) = init_plp(witness, ctx);
-    xfer_metacap(metadata_cap, ctx);
+    xf_mc(metadata_cap, ctx);
 }
 
 fun init_plp(witness: PLP, ctx: &mut TxContext): (ID, MetadataCap<PLP>) {
@@ -188,16 +188,16 @@ fun init_plp(witness: PLP, ctx: &mut TxContext): (ID, MetadataCap<PLP>) {
         ctx,
     );
     let metadata_cap = initializer.finalize(ctx);
-    let vault_id = share_vault(treasury_cap, ctx);
+    let vault_id = sh_vlt(treasury_cap, ctx);
     (vault_id, metadata_cap)
 }
 
 #[allow(lint(self_transfer))]
-fun xfer_metacap(metadata_cap: MetadataCap<PLP>, ctx: &TxContext) {
+fun xf_mc(metadata_cap: MetadataCap<PLP>, ctx: &TxContext) {
     transfer::public_transfer(metadata_cap, ctx.sender());
 }
 
-fun share_vault(treasury_cap: TreasuryCap<PLP>, ctx: &mut TxContext): ID {
+fun sh_vlt(treasury_cap: TreasuryCap<PLP>, ctx: &mut TxContext): ID {
     let vault = PoolVault {
         id: object::new(ctx),
         protocol_reserve_balance: balance::zero(),
@@ -294,7 +294,7 @@ public fun start_pool_valuation(
     // (seal cleared the flag), so superseding it with a fresh start is unaffected.
     config.chk_ns();
     let PoolValuationProof {} = valuation_proof;
-    start_val(config, vault, supply_budget, withdraw_budget, clock);
+    st_val(config, vault, supply_budget, withdraw_budget, clock);
     SnapshotStage {}
 }
 
@@ -333,7 +333,7 @@ public fun snapshot_expiry_pricer(
     config.chk_version();
     config.chk_val();
     let expiry_market_id = market.id();
-    vault.expiry_accounting.chk_expiry(expiry_market_id);
+    vault.expiry_accounting.ck_exp(expiry_market_id);
 
     // Not in this flush's active set: skip rather than abort. The caller builds
     // its market list off-chain before submitting, and anything that sweeps a
@@ -356,7 +356,7 @@ public fun snapshot_expiry_pricer(
         // Swept inside the atomic stage, so its recoverable cash is in idle by
         // the time the seal freezes the vault figures — that cash is counted at
         // the instant, and `value_expiry` has nothing left to move.
-        vault.sweep_done(market, config);
+        vault.sw_dn(market, config);
         option::none()
     } else {
         assert!(clock.timestamp_ms() < market.expiry(), EExpiredMarketNotSettled);
@@ -375,7 +375,7 @@ public fun snapshot_expiry_pricer(
     let stamp = frozen.is_some();
     vault.valuation.borrow_mut().frozen_pricers.insert(expiry_market_id, frozen);
     if (stamp) {
-        market.stamp_val(config.flush_seq());
+        market.stmp_v(config.flush_seq());
     };
 }
 
@@ -434,7 +434,7 @@ public fun value_expiry(vault: &mut PoolVault, market: &mut ExpiryMarket, config
     config.chk_version();
     config.chk_val();
     let expiry_market_id = market.id();
-    vault.expiry_accounting.chk_expiry(expiry_market_id);
+    vault.expiry_accounting.ck_exp(expiry_market_id);
 
     let frozen = {
         let valuation = vault.valuation.borrow();
@@ -457,7 +457,7 @@ public fun value_expiry(vault: &mut PoolVault, market: &mut ExpiryMarket, config
         0
     } else {
         let nav = market.snapshot_nav(frozen.borrow());
-        market.clear_stamp();
+        market.clr_st();
         nav
     };
 
@@ -489,7 +489,7 @@ public fun value_expiry(vault: &mut PoolVault, market: &mut ExpiryMarket, config
 /// larger than the room left fills to the room, spends flush budget, and keeps its
 /// remainder queued at a rescaled limit; a head with no usable room carries untouched
 /// and spends none. Either way the pass stops, so an unbounded budget does not mean
-/// every queued request is processed (RP-23).
+/// every queued request is procd (RP-23).
 ///
 /// Because queueing is permissionless and a refunded request returns its escrow in the
 /// same transaction, an operator should bound both budgets in production rather than
@@ -517,7 +517,7 @@ public fun finish_flush(
         EValuationWindowExpired,
     );
     let valuation = vault.valuation.extract();
-    chk_valued(
+    ck_vld(
         &valuation.expected_expiry_markets,
         &valuation.valued_expiry_markets,
     );
@@ -542,7 +542,7 @@ public fun finish_flush(
         frozen_profit_basis_credits,
         frozen_profit_basis_debits,
         frozen_pending_protocol_profit,
-        config.rsv_share(),
+        config.rsv_sh(),
         total_nav,
     );
     let total_supply = vault.lp.total_supply();
@@ -581,7 +581,7 @@ public fun finish_flush(
         );
     let total_supply_after = vault.lp.total_supply();
     config.end_val();
-    vault_events::flush_done(
+    vault_events::fl_dn(
         vault_id,
         ctx.epoch(),
         pool_nav,
@@ -592,9 +592,9 @@ public fun finish_flush(
         market_count,
         idle_balance_before,
         frozen_idle_balance,
-        drain_summary.sups_filled(),
-        drain_summary.wds_filled(),
-        drain_summary.processed(),
+        drain_summary.sup_fl(),
+        drain_summary.wd_fl(),
+        drain_summary.procd(),
         vault.expiry_accounting.idle_balance(),
         total_supply_after,
         supply_request_cutoff,
@@ -632,8 +632,8 @@ public fun rebalance_expiry_cash(
     config.chk_version();
     vault.chk_no_stage();
     let expiry_market_id = market.id();
-    vault.expiry_accounting.chk_expiry(expiry_market_id);
-    vault.sweep_or_bal(market, config, clock);
+    vault.expiry_accounting.ck_exp(expiry_market_id);
+    vault.sw_bal(market, config, clock);
 }
 
 /// Sponsor taker fee incentives with USDC. Anyone may contribute; the payment
@@ -687,7 +687,7 @@ public fun withdraw_fee_incentives(
     config.chk_version();
     assert!(amount <= vault.fee_incentive_reserve.value(), EInsufficientFeeIncentiveReserve);
     let withdrawn = vault.fee_incentive_reserve.split(amount);
-    vault_events::incent_out(
+    vault_events::ic_wd(
         vault.id(),
         amount,
         vault.fee_incentive_reserve.value(),
@@ -750,7 +750,7 @@ public fun add_usdc_to_plp(
     let amount = payment.value();
     assert!(amount >= constants::min_usdc_contribution!(), EBelowMinUsdcContribution);
     //   price <= ceiling  <=>  cash <= ceiling·supply  <=>  ceil(cash/ceiling) <= supply
-    // `ceiling` is a tenth of `lp_book::is_exec_mark`'s band, so the fill
+    // `ceiling` is a tenth of `lp_book::ex_mrk`'s band, so the fill
     // rounding and retained fees that follow a contribution have nine times the pool's
     // cash of room before they could carry the mark out of it.
     let cash_after =
@@ -783,8 +783,8 @@ public fun lock_capital(
     let amount = payment.value();
     assert!(amount >= constants::min_bootstrap_liquidity!(), EBelowMinBootstrapLiquidity);
     vault.expiry_accounting.idle_in(payment.into_balance());
-    vault.lp.mint_locked(amount);
-    vault_events::cap_locked(vault.id(), amount);
+    vault.lp.mnt_lk(amount);
+    vault_events::cp_lck(vault.id(), amount);
 }
 
 /// Queue a supply request: pull `amount` USDC from account custody into queue
@@ -954,7 +954,7 @@ public fun cancel_withdraw_request(
 /// Construct the flush-start proof. Called only by
 /// `registry::generate_pool_valuation_proof` after it validates the
 /// `PoolValuationCap` against the registry allowlist.
-public(package) fun new_proof(): PoolValuationProof {
+public(package) fun nw_prf(): PoolValuationProof {
     PoolValuationProof {}
 }
 
@@ -1038,7 +1038,7 @@ fun pool_value(
 
 /// Sweep a settled market, rebalance a live market, or leave an expired unsettled
 /// market unchanged. Returns true when the market is settled and swept.
-fun sweep_or_bal(
+fun sw_bal(
     vault: &mut PoolVault,
     market: &mut ExpiryMarket,
     config: &ProtocolConfig,
@@ -1046,26 +1046,26 @@ fun sweep_or_bal(
 ): bool {
     let expiry_market_id = market.id();
     if (market.is_settled()) {
-        vault.sweep_done(market, config);
+        vault.sw_dn(market, config);
         true
     } else if (clock.timestamp_ms() >= market.expiry()) {
         false
     } else {
-        vault.rebal_live(market, config, expiry_market_id);
+        vault.rb_liv(market, config, expiry_market_id);
         false
     }
 }
 
-fun rebal_live(
+fun rb_liv(
     vault: &mut PoolVault,
     market: &mut ExpiryMarket,
     config: &ProtocolConfig,
     expiry_market_id: ID,
 ) {
-    vault.sync_incent(market, config, expiry_market_id);
+    vault.sy_inc(market, config, expiry_market_id);
 
-    let initial_expiry_cash = vault.expiry_accounting.init_cash(expiry_market_id);
-    let (target_cash, sweep_threshold_cash) = cash_terms(
+    let initial_expiry_cash = vault.expiry_accounting.in_csh(expiry_market_id);
+    let (target_cash, sweep_threshold_cash) = c_trms(
         market,
         initial_expiry_cash,
     );
@@ -1073,7 +1073,7 @@ fun rebal_live(
     if (cash_balance < target_cash) {
         vault.top_up_live(market, expiry_market_id, cash_balance, target_cash);
     } else if (cash_balance > sweep_threshold_cash) {
-        vault.sweep_live(market, expiry_market_id, cash_balance, target_cash);
+        vault.sw_liv(market, expiry_market_id, cash_balance, target_cash);
     };
 }
 
@@ -1085,13 +1085,13 @@ fun top_up_live(
     target_cash: u64,
 ) {
     let requested_top_up = target_cash - cash_balance;
-    let funding_room = vault.expiry_accounting.avail_fund(expiry_market_id);
+    let funding_room = vault.expiry_accounting.av_fnd(expiry_market_id);
     let top_up = requested_top_up.min(vault.expiry_accounting.idle_balance()).min(funding_room);
     if (top_up == 0) return;
 
     let cash = vault.expiry_accounting.send_exp(expiry_market_id, top_up);
-    market.recv_cash(cash);
-    vault_events::rebalanced(
+    market.recv_c(cash);
+    vault_events::rebald(
         vault.id(),
         expiry_market_id,
         top_up,
@@ -1101,7 +1101,7 @@ fun top_up_live(
     );
 }
 
-fun sweep_live(
+fun sw_liv(
     vault: &mut PoolVault,
     market: &mut ExpiryMarket,
     expiry_market_id: ID,
@@ -1115,7 +1115,7 @@ fun sweep_live(
     let realized_profit = vault.expiry_accounting.pend_out();
     let protocol_profit_realized = realized_profit.value();
     vault.protocol_reserve_balance.join(realized_profit);
-    vault_events::rebalanced(
+    vault_events::rebald(
         vault.id(),
         expiry_market_id,
         returned_cash_amount,
@@ -1128,13 +1128,13 @@ fun sweep_live(
 /// Top a live market's fee-incentive balance up to the configured live target share
 /// of its allocation cap, from the pool reserve and within its lifetime cap. Never
 /// takes a balance back: a market already above the target receives nothing.
-fun sync_incent(
+fun sy_inc(
     vault: &mut PoolVault,
     market: &mut ExpiryMarket,
     config: &ProtocolConfig,
     expiry_market_id: ID,
 ) {
-    let max_expiry_allocation = vault.expiry_accounting.max_alloc(expiry_market_id);
+    let max_expiry_allocation = vault.expiry_accounting.mx_alc(expiry_market_id);
     let requested_allocation = math::mul_down(
         max_expiry_allocation,
         config.fee_incentive_live_target_rate(),
@@ -1171,12 +1171,12 @@ fun sync_incent(
 /// floored at the target because a queued need above two buffers lifts the target
 /// over the other band terms, and a band under the target would sweep a market
 /// holding exactly its target by zero.
-fun cash_terms(market: &ExpiryMarket, initial_expiry_cash: u64): (u64, u64) {
+fun c_trms(market: &ExpiryMarket, initial_expiry_cash: u64): (u64, u64) {
     let required_cash = market.required_cash();
     let target_buffer = math::mul_down(required_cash, constants::expiry_rebalance_pct!());
     let target_cash = (required_cash + target_buffer)
         .max(initial_expiry_cash)
-        .max(required_cash + market.wait_need());
+        .max(required_cash + market.w_need());
     let sweep_threshold_cash = (required_cash + target_buffer + target_buffer)
         .max(initial_expiry_cash)
         .max(target_cash);
@@ -1188,19 +1188,19 @@ fun cash_terms(market: &ExpiryMarket, initial_expiry_cash: u64): (u64, u64) {
 /// materialize its terminal profit, and return unused fee incentives to the pool
 /// reserve. Idempotent — a settled market already swept returns zero cash, emits
 /// nothing, and recognizes no further profit, so a second pass is a no-op.
-fun sweep_done(vault: &mut PoolVault, market: &mut ExpiryMarket, config: &ProtocolConfig) {
+fun sw_dn(vault: &mut PoolVault, market: &mut ExpiryMarket, config: &ProtocolConfig) {
     let expiry_market_id = market.id();
     let deactivated = vault.expiry_accounting.deactivate(expiry_market_id);
     let returned_cash = market.free_settled();
     let returned_cash_amount = vault.expiry_accounting.exp_in(returned_cash, expiry_market_id);
     if (deactivated || returned_cash_amount > 0) {
-        vault_events::cash_recv(
+        vault_events::cs_rcv(
             vault.id(),
             expiry_market_id,
             market.settlement_price(),
             returned_cash_amount,
         );
-        let sent_to_expiry = vault.expiry_accounting.sent_cash(expiry_market_id);
+        let sent_to_expiry = vault.expiry_accounting.snt_c(expiry_market_id);
         let received_from_expiry = vault.expiry_accounting.received(expiry_market_id);
         vault_events::exp_pnl(
             vault.id(),
@@ -1213,7 +1213,7 @@ fun sweep_done(vault: &mut PoolVault, market: &mut ExpiryMarket, config: &Protoc
             received_from_expiry,
         );
         // Pool cash reaches an expiry only through the live top-up, and
-        // `note_sent` refuses it once the first settled sweep has started
+        // `nt_snt` refuses it once the first settled sweep has started
         // terminal accounting. So `sent_to_expiry` is final from that sweep on: it
         // realizes the lifetime result, and each later sweep realizes exactly the cash
         // it returned.
@@ -1256,7 +1256,7 @@ fun materialize(vault: &mut PoolVault, config: &ProtocolConfig, expiry_market_id
     if (profit == 0) {
         return
     };
-    let protocol_profit = math::mul_down(profit, config.rsv_share());
+    let protocol_profit = math::mul_down(profit, config.rsv_sh());
     let lp_profit = profit - protocol_profit;
     let realized = vault.expiry_accounting.prof_out(protocol_profit);
     vault.protocol_reserve_balance.join(realized);
@@ -1275,7 +1275,7 @@ fun materialize(vault: &mut PoolVault, config: &ProtocolConfig, expiry_market_id
 /// facts — the active expiry set, the start time, and each LP queue's
 /// eligibility cutoff — after requiring a bootstrapped pool with nonzero PLP
 /// supply.
-fun start_val(
+fun st_val(
     config: &mut ProtocolConfig,
     vault: &mut PoolVault,
     supply_budget: Option<u64>,
@@ -1288,10 +1288,10 @@ fun start_val(
     // is simply starting a new one — there is no separate abort/restart. Emits
     // `FlushRestarted` for the superseded flush.
     if (vault.valuation.is_some()) {
-        vault.discard_val(config);
+        vault.dc_val(config);
     };
     config.begin_val();
-    config.open_snap();
+    config.op_snp();
     vault.valuation =
         option::some(PoolValuation {
             expected_expiry_markets: vault.expiry_accounting.active_expiry_markets(),
@@ -1313,17 +1313,17 @@ fun start_val(
 
 /// Discard the in-flight valuation, release the flag, and report how far it got.
 /// Discard the in-flight valuation and release the flag. Called only by
-/// `start_val` when a new flush supersedes a prior one:
+/// `st_val` when a new flush supersedes a prior one:
 /// there is no separate abort/restart entrypoint — starting a flush IS the
 /// restart. Partial NAV is discarded rather than reused (the frozen marks are
 /// sound only as a simultaneous set, so the new flush re-snapshots); cash already
 /// moved by snapshot-stage settled sweeps and in-window maintenance stays moved
 /// (each is an invariant-preserving per-market operation), and market stamps are
 /// left to go stale by flush ordinal, discarded lazily on the next trade/settle.
-fun discard_val(vault: &mut PoolVault, config: &mut ProtocolConfig) {
+fun dc_val(vault: &mut PoolVault, config: &mut ProtocolConfig) {
     let valuation = vault.valuation.extract();
     config.end_val();
-    vault_events::flush_redo(
+    vault_events::fl_rdo(
         vault.id(),
         valuation.expected_expiry_markets.length(),
         valuation.valued_expiry_markets.length(),
@@ -1346,7 +1346,7 @@ fun chk_no_stage(vault: &PoolVault) {
 /// The exactly-once completeness proof: the valued set must equal the snapshot
 /// (a missed market means a wrong pool NAV). `value_expiry` already rejects
 /// non-snapshot and duplicate ids, so equal lengths plus full coverage suffice.
-fun chk_valued(expected: &vector<ID>, valued: &vector<ID>) {
+fun ck_vld(expected: &vector<ID>, valued: &vector<ID>) {
     assert!(valued.length() == expected.length(), EMissingExpiryValuation);
     expected.do_ref!(|id| assert!(valued.contains(id), EMissingExpiryValuation));
 }
@@ -1357,6 +1357,6 @@ fun chk_valued(expected: &vector<ID>, valued: &vector<ID>) {
 /// Register PLP in tests.
 public fun init_for_testing(ctx: &mut TxContext): ID {
     let (vault_id, metadata_cap) = init_plp(PLP {}, ctx);
-    xfer_metacap(metadata_cap, ctx);
+    xf_mc(metadata_cap, ctx);
     vault_id
 }

@@ -236,7 +236,7 @@ fun svi_retransmit_does_not_reanchor_roll_down_or_the_snapshotted_timestamp() {
     );
 
     let pricer = fx.load_pricer_bundle(&oracle);
-    assert_eq!(pricer.bs_svi_ts(), ROLL_DOWN_ANCHOR_MS);
+    assert_eq!(pricer.bs_vts(), ROLL_DOWN_ANCHOR_MS);
     // Quoted at 165_000: remaining 15s over the source anchor's 60s horizon scales raw a=2 to
     // effective a=0.5 and b remains zero. At K=F, positive variance gives
     // d2=-sqrt(0.5e-9)/2, checked against the generated first-principles reference. Using the
@@ -275,9 +275,9 @@ fun pricer_snapshots_all_oracle_source_timestamps() {
     let pricer = fx.load_pricer_bundle(&oracle);
 
     assert_eq!(pricer.pyth_ts(), PYTH_SOURCE_MS);
-    assert_eq!(pricer.bs_spot_ts(), BLOCK_SCHOLES_SPOT_SOURCE_MS);
-    assert_eq!(pricer.bs_fwd_ts(), BLOCK_SCHOLES_FORWARD_SOURCE_MS);
-    assert_eq!(pricer.bs_svi_ts(), test_constants::live_source_timestamp_ms());
+    assert_eq!(pricer.bs_sts(), BLOCK_SCHOLES_SPOT_SOURCE_MS);
+    assert_eq!(pricer.bs_fts(), BLOCK_SCHOLES_FORWARD_SOURCE_MS);
+    assert_eq!(pricer.bs_vts(), test_constants::live_source_timestamp_ms());
 
     oracle_fixture::return_oracle_bundle(oracle);
     fx.finish();
@@ -291,8 +291,8 @@ fun newer_spot_does_not_change_the_basis_of_an_older_forward() {
     fx.prepare_live_oracle_bundle(&mut oracle, price);
     fx.set_bs_spot_for_testing_bundle(&mut oracle, BLOCK_SCHOLES_SPOT_SOURCE_MS, 2 * price);
     let pricer = fx.load_pricer_bundle(&oracle);
-    assert_eq!(pricer.bs_spot_ts(), test_constants::live_source_timestamp_ms());
-    assert_eq!(pricer.bs_fwd_ts(), test_constants::live_source_timestamp_ms());
+    assert_eq!(pricer.bs_sts(), test_constants::live_source_timestamp_ms());
+    assert_eq!(pricer.bs_fts(), test_constants::live_source_timestamp_ms());
     // Matched basis remains one, rather than halving when only spot doubles.
     test_helpers::assert_within(
         pricer.up_price(strike(price)),
@@ -302,8 +302,8 @@ fun newer_spot_does_not_change_the_basis_of_an_older_forward() {
 
     fx.set_bs_forward_for_testing_bundle(&mut oracle, BLOCK_SCHOLES_FORWARD_SOURCE_MS, 2 * price);
     let pricer = fx.load_pricer_bundle(&oracle);
-    assert_eq!(pricer.bs_spot_ts(), BLOCK_SCHOLES_SPOT_SOURCE_MS);
-    assert_eq!(pricer.bs_fwd_ts(), BLOCK_SCHOLES_FORWARD_SOURCE_MS);
+    assert_eq!(pricer.bs_sts(), BLOCK_SCHOLES_SPOT_SOURCE_MS);
+    assert_eq!(pricer.bs_fts(), BLOCK_SCHOLES_FORWARD_SOURCE_MS);
     test_helpers::assert_within(
         pricer.up_price(strike(price)),
         AT_THE_FORWARD_UP,
@@ -322,7 +322,7 @@ fun forward_first_prices_when_its_matching_spot_arrives() {
     fx.set_bs_forward_for_testing_bundle(&mut oracle, BLOCK_SCHOLES_FORWARD_SOURCE_MS, 2 * price);
     fx.set_bs_spot_for_testing_bundle(&mut oracle, BLOCK_SCHOLES_SPOT_SOURCE_MS, 2 * price);
     let pricer = fx.load_pricer_bundle(&oracle);
-    assert_eq!(pricer.bs_spot_ts(), BLOCK_SCHOLES_SPOT_SOURCE_MS);
+    assert_eq!(pricer.bs_sts(), BLOCK_SCHOLES_SPOT_SOURCE_MS);
     test_helpers::assert_within(
         pricer.up_price(strike(price)),
         AT_THE_FORWARD_UP,
@@ -364,7 +364,7 @@ fun unpaired_spot_written_in_current_transaction_does_not_block_retained_pair() 
         BLOCK_SCHOLES_SPOT_SOURCE_MS,
         2 * price,
     );
-    assert_eq!(pricer.bs_spot_ts(), test_constants::live_source_timestamp_ms());
+    assert_eq!(pricer.bs_sts(), test_constants::live_source_timestamp_ms());
     test_helpers::assert_within(
         pricer.up_price(strike(price)),
         AT_THE_FORWARD_UP,
@@ -452,10 +452,10 @@ fun freeze_then_thaw_preserves_the_mark() {
     assert_eq!(thawed.up_price(atm), up_before);
     assert_eq!(thawed.range_price(atm, strike(constants::pos_inf!())).probability(), range_before);
     assert_eq!(thawed.expiry_market_id(), pricer.expiry_market_id());
-    assert_eq!(thawed.bs_svi_ts(), pricer.bs_svi_ts());
+    assert_eq!(thawed.bs_vts(), pricer.bs_vts());
     assert_eq!(thawed.pyth_ts(), pricer.pyth_ts());
-    assert_eq!(thawed.bs_spot_ts(), pricer.bs_spot_ts());
-    assert_eq!(thawed.bs_fwd_ts(), pricer.bs_fwd_ts());
+    assert_eq!(thawed.bs_sts(), pricer.bs_sts());
+    assert_eq!(thawed.bs_fts(), pricer.bs_fts());
 
     oracle_fixture::return_oracle_bundle(oracle);
     fx.finish();
@@ -682,7 +682,7 @@ fun fresh_pyth_remains_selected_when_block_scholes_is_newer() {
     );
 
     let pricer = fx.load_pricer_bundle(&oracle);
-    assert!(pricer.pyth_ts() < pricer.bs_spot_ts());
+    assert!(pricer.pyth_ts() < pricer.bs_sts());
     test_helpers::assert_within(
         pricer.up_price(strike(DIVERGED_PYTH_SPOT)),
         AT_THE_FORWARD_UP,

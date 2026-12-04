@@ -266,11 +266,11 @@ public(package) fun bc_upd(builder_fee_cap: u64, onchain_timestamp_ms: u64) {
     event::emit(BuilderFeeCapUpdated { builder_fee_cap, onchain_timestamp_ms });
 }
 
-public(package) fun bands_upd(bands: vector<u64>, onchain_timestamp_ms: u64) {
+public(package) fun bd_upd(bands: vector<u64>, onchain_timestamp_ms: u64) {
     event::emit(FeeBandsUpdated { bands, onchain_timestamp_ms });
 }
 
-public(package) fun rates_upd(
+public(package) fun rt_upd(
     fee_incentive_live_target_rate: u64,
     fee_incentive_lifetime_cap_rate: u64,
     onchain_timestamp_ms: u64,
@@ -282,14 +282,14 @@ public(package) fun rates_upd(
     });
 }
 
-public(package) fun paused_upd(protocol_config_id: ID, paused: bool) {
+public(package) fun ps_upd(protocol_config_id: ID, paused: bool) {
     event::emit(TradingPausedUpdated {
         protocol_config_id,
         paused,
     });
 }
 
-public(package) fun frozen_upd(protocol_config_id: ID, frozen: bool) {
+public(package) fun fz_upd(protocol_config_id: ID, frozen: bool) {
     event::emit(ProtocolFrozenUpdated {
         protocol_config_id,
         frozen,
@@ -363,7 +363,7 @@ public(package) fun cad_add(registry_id: ID, cadence_id: u8, period_ms: u64) {
     event::emit(CadenceAdded { registry_id, cadence_id, period_ms });
 }
 
-public(package) fun mkt_paused(expiry_market_id: ID, paused: bool) {
+public(package) fun mk_ps(expiry_market_id: ID, paused: bool) {
     event::emit(ExpiryMarketMintPausedUpdated {
         expiry_market_id,
         paused,

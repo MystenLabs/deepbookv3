@@ -59,7 +59,7 @@ public(package) fun limit_tick(settlement: u64, tick_size: u64): u64 {
 /// Tick whose grid interval contains a raw spot (floor). Rounds the opposite way
 /// from `limit_tick`: the prefix threshold is a strict-inequality boundary
 /// and rounds up; the grid snap places a spot on the fine grid and rounds down.
-public(package) fun grid_tick(spot: u64, tick_size: u64): u64 {
+public(package) fun grd_tk(spot: u64, tick_size: u64): u64 {
     spot / tick_size
 }
 

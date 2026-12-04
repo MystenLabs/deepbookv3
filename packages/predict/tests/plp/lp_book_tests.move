@@ -12,7 +12,7 @@
 /// HERE against a standalone `LpBook` + `Ledger`. Every expected share/payout is
 /// hand-computed independently of the contract.
 ///
-/// Fixture convention: `mint_locked` shares are permanent and have no withdraw
+/// Fixture convention: `mnt_lk` shares are permanent and have no withdraw
 /// path, so tracked supply is `locked + circulating` and a drain can only ever burn the
 /// circulating part. Any fixture whose drain burns PLP therefore stages that circulating
 /// supply the way production does — a filled supply request (`lock_and_fill_supply`) —
@@ -78,7 +78,7 @@ const NO_CAP: u64 = 18_446_744_073_709_551_615;
 #[test]
 fun mint_locked_liquidity_increments_total_supply() {
     let (scenario, mut book, ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
     // The permanent minimum-liquidity mint raises treasury supply; it is held by the book
     // with no withdraw path, so total_supply stays >= this floor for the pool's life.
     assert_eq!(book.total_supply(), min_supply!());
@@ -92,7 +92,7 @@ fun mint_locked_liquidity_increments_total_supply() {
 fun supply_drain_mints_at_mark_and_joins_idle() {
     let (mut scenario, mut book, mut ledger) = setup();
     // Genesis lock seeds total_supply at a 1.0 mark (pool_value == total_supply).
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     let index = book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
     assert_eq!(index, 0);
@@ -127,7 +127,7 @@ fun supply_drain_mints_at_mark_and_joins_idle() {
 fun priced_supply_mints_proportional_shares() {
     let (mut scenario, mut book, mut ledger) = setup();
     // total_supply 30e6, pool_value 60e6 -> mark 2.0.
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(20_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -278,7 +278,7 @@ fun a_withdraw_queued_after_the_cutoff_is_not_drained() {
 #[test]
 fun supply_fee_is_withheld_before_shares_are_priced() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(20_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -345,7 +345,7 @@ fun withdraw_fee_is_withheld_from_the_payout() {
 #[test]
 fun supply_limit_measured_against_post_fee_shares_fills() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(20_000_000, scenario.ctx());
     // A limit set exactly at the post-fee quote (9_900_000) must fill.
     book.request_supply(payment, alice_id(), ALICE, 9_900_000);
@@ -375,7 +375,7 @@ fun supply_limit_measured_against_post_fee_shares_fills() {
 #[test]
 fun supply_limit_above_post_fee_shares_is_refunded_at_one_attempt() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(20_000_000, scenario.ctx());
     // One unit above the post-fee quote must miss, even though the PRE-fee quote
     // (10e6) clears it — this is what makes the limit net-of-fee.
@@ -472,7 +472,7 @@ fun supply_fee_rounds_up_to_the_pool() {
     let (mut scenario, mut book, mut ledger) = setup();
     // Mark 1.0, so shares equal the post-fee USDC and the rounding is visible
     // directly in `total_supply`.
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(10_000_001, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -502,7 +502,7 @@ fun supply_fee_rounds_up_to_the_pool() {
 #[test]
 fun max_fee_rate_withholds_five_percent() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(20_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -531,7 +531,7 @@ fun max_fee_rate_withholds_five_percent() {
 #[test]
 fun capped_partial_supply_charges_the_fee_on_the_filled_slice_only() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(20_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -602,7 +602,7 @@ fun withdraw_fills_when_idle_covers_only_the_post_fee_payout() {
 #[test]
 fun supply_fill_reports_the_fee_charged_on_the_slice() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(20_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -713,7 +713,7 @@ fun withdraw_partial_fill_charges_the_slice_fee_and_leaves_it_in_idle() {
 #[test]
 fun capped_partial_supply_at_its_own_price_fills_with_the_fee() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(20_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, 9_900_000);
 
@@ -826,7 +826,7 @@ fun withdrawals_partially_fill_when_idle_runs_dry_and_carry_the_rest() {
 #[test]
 fun supply_within_pool_cap_fills() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -845,7 +845,7 @@ fun supply_within_pool_cap_fills() {
 #[test]
 fun supply_carries_when_the_pool_has_no_headroom() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -872,7 +872,7 @@ fun supply_carries_when_the_pool_has_no_headroom() {
 #[test]
 fun over_cap_and_under_limit_takes_the_limit_branch() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     // At the 1.0 mark this quotes 10e6 PLP, short of the 11e6 minimum.
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, 11_000_000);
@@ -896,7 +896,7 @@ fun over_cap_and_under_limit_takes_the_limit_branch() {
 #[test]
 fun supply_larger_than_headroom_partially_fills_to_the_cap() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(30_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -918,7 +918,7 @@ fun supply_larger_than_headroom_partially_fills_to_the_cap() {
 #[test]
 fun limit_miss_is_not_partially_filled_into_available_headroom() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     // At the 1.0 mark a 30 USDC deposit quotes 30e6 PLP, short of this 31e6 minimum.
     let payment = coin::mint_for_testing<USDC>(30_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, 31_000_000);
@@ -939,7 +939,7 @@ fun limit_miss_is_not_partially_filled_into_available_headroom() {
 #[test]
 fun supplies_cannot_collectively_exceed_the_pool_cap_in_one_flush() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     // Three 10 USDC requests against 25 USDC of room: two fit, the third does not.
     let mut i = 0u64;
     while (i < 3) {
@@ -965,7 +965,7 @@ fun supplies_cannot_collectively_exceed_the_pool_cap_in_one_flush() {
 #[test]
 fun supply_carries_when_pool_is_already_over_cap() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -1053,7 +1053,7 @@ fun capped_flush_fills_withdraws_and_leaves_headroom_for_the_next_flush() {
 #[test]
 fun full_pool_holds_the_supply_queue_instead_of_clearing_it() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let mut i = 0u64;
     while (i < 4) {
         let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
@@ -1078,7 +1078,7 @@ fun full_pool_holds_the_supply_queue_instead_of_clearing_it() {
 #[test]
 fun partially_filled_head_keeps_its_place_across_flushes() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let first = coin::mint_for_testing<USDC>(30_000_000, scenario.ctx());
     book.request_supply(first, alice_id(), ALICE, NO_MIN_OUTPUT);
     let second = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
@@ -1135,7 +1135,7 @@ fun pool_cap_does_not_gate_withdrawals() {
 fun supply_limit_miss_refunds_at_the_flush_that_reaches_it() {
     let (mut scenario, mut book, mut ledger) = setup();
     // total_supply 30e6, mark 2.0 -> supply quotes 10e6 shares, below the 11e6 limit.
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(LIMIT_MISS_SUPPLY_AMOUNT, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, LIMIT_MISS_SUPPLY_MIN_OUT);
 
@@ -1171,7 +1171,7 @@ fun supply_limit_miss_refunds_at_the_flush_that_reaches_it() {
 #[test]
 fun supply_limit_miss_does_not_block_later_requests() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let unfillable = coin::mint_for_testing<USDC>(LIMIT_MISS_SUPPLY_AMOUNT, scenario.ctx());
     book.request_supply(unfillable, bob_id(), BOB, unattainable_min_out());
     let honest = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
@@ -1210,7 +1210,7 @@ fun supply_limit_miss_does_not_block_later_requests() {
 fun supply_limit_miss_carries_then_fills_when_mark_improves_at_three_attempts() {
     let (mut scenario, mut book, mut ledger) = setup();
     // total_supply 30e6, first mark 2.0 -> supply quotes 10e6 shares, below the 11e6 limit.
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(LIMIT_MISS_SUPPLY_AMOUNT, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, LIMIT_MISS_SUPPLY_MIN_OUT);
 
@@ -1263,7 +1263,7 @@ fun supply_limit_miss_carries_then_fills_when_mark_improves_at_three_attempts() 
 #[test]
 fun supply_limit_expires_after_three_misses_at_three_attempts() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(LIMIT_MISS_SUPPLY_AMOUNT, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, LIMIT_MISS_SUPPLY_MIN_OUT);
 
@@ -1292,7 +1292,7 @@ fun supply_limit_expires_after_three_misses_at_three_attempts() {
 #[test]
 fun raising_attempts_reintroduces_head_of_line_blocking() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let unfillable = coin::mint_for_testing<USDC>(LIMIT_MISS_SUPPLY_AMOUNT, scenario.ctx());
     book.request_supply(unfillable, bob_id(), BOB, unattainable_min_out());
     let honest = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
@@ -1317,7 +1317,7 @@ fun raising_attempts_reintroduces_head_of_line_blocking() {
     finish(scenario, book, ledger);
 }
 
-/// The withdraw drain has its own shape — `processed` is counted inside the branch
+/// The withdraw drain has its own shape — `procd` is counted inside the branch
 /// and the idle check sits after the limit check — so the tunable path is covered on
 /// both queues rather than assumed symmetric with supply.
 #[test]
@@ -1363,7 +1363,7 @@ fun withdraw_limit_miss_carries_then_expires_at_three_attempts() {
 #[test]
 fun limit_miss_spends_one_budget_unit() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let unfillable = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(unfillable, bob_id(), BOB, unattainable_min_out());
     let honest = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
@@ -1400,7 +1400,7 @@ fun limit_miss_spends_one_budget_unit() {
 fun withdraw_limit_miss_refunds_at_the_flush_that_reaches_it() {
     let (mut scenario, mut book, mut ledger) = setup();
     // total_supply 30e6, mark 2.0 -> withdraw quotes 20e6 USDC, below the 21e6 limit.
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     seed_idle(&mut ledger, 60_000_000);
     enqueue_withdraw_with_limit(
         &mut scenario,
@@ -1484,7 +1484,7 @@ fun withdraw_limit_miss_does_not_block_later_requests() {
 #[test]
 fun unbounded_flush_drains_every_queued_supply() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
     // 101 supplies at the 1.0 mark -> all mint 1:1, past the old shared 100-request cap.
     let total = 101u64;
     let mut i = 0u64;
@@ -1521,7 +1521,7 @@ fun unbounded_flush_drains_every_queued_supply() {
 #[test]
 fun cancel_tail_page_request_unlinks_page_and_keeps_queue_drainable() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
 
     // Fill exactly two pages (PAGE_CAPACITY = 64): page 0 holds 0..63, page 1
     // holds the single index 64. A FIFO drain only ever empties the head page,
@@ -1574,7 +1574,7 @@ fun cancel_tail_page_request_unlinks_page_and_keeps_queue_drainable() {
 #[test]
 fun cancel_middle_page_forward_relinks_predecessor_to_successor() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
 
     // Three pages: page 0 (0..63), page 1 (64..127), page 2 (128).
     let page_capacity = 64u64;
@@ -1621,7 +1621,7 @@ fun cancel_middle_page_forward_relinks_predecessor_to_successor() {
 #[test]
 fun cancel_middle_page_backward_relinks_successor_to_predecessor() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
 
     // Same three pages: page 0 (0..63), page 1 (64..127), page 2 (128).
     let page_capacity = 64u64;
@@ -1675,7 +1675,7 @@ fun cancel_middle_page_backward_relinks_successor_to_predecessor() {
 #[test]
 fun bounded_supply_budget_fills_up_to_budget_and_carries() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
     // Three supplies at the 1.0 mark; a supply_budget of 2 fills two and carries the third.
     let mut i = 0u64;
     while (i < 3) {
@@ -1729,7 +1729,7 @@ fun bounded_supply_budget_fills_up_to_budget_and_carries() {
 fun independent_budgets_let_withdrawals_drain_under_supply_pressure() {
     let (mut scenario, mut book, mut ledger) = setup();
     // total_supply 30e6, idle 30e6 -> mark 1.0.
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     seed_idle(&mut ledger, 30_000_000);
     // Three supplies queued ahead of one withdrawal. Independent budgets of 1 each fill
     // exactly one of each, so the withdrawal drains despite the supply backlog. Supplies
@@ -1808,7 +1808,7 @@ fun cancel_withdraw_returns_escrowed_plp() {
 #[test]
 fun cancelled_supply_requests_do_not_spend_drain_budget() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
 
     let cancelled = 5;
     let mut refunds = balance::zero<USDC>();
@@ -1880,7 +1880,7 @@ fun cancel_with_non_recipient_aborts() {
 #[test]
 fun priced_supply_with_zero_pool_value_refunds() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -1911,7 +1911,7 @@ fun priced_supply_with_zero_pool_value_refunds() {
 #[test]
 fun priced_supply_that_rounds_to_zero_shares_refunds() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(min_supply!());
+    book.mnt_lk(min_supply!());
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -1943,7 +1943,7 @@ fun priced_supply_that_rounds_to_zero_shares_refunds() {
 #[test]
 fun priced_withdraw_that_rounds_to_zero_payout_refunds() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(ZERO_PAYOUT_WITHDRAW_TOTAL_SUPPLY);
+    book.mnt_lk(ZERO_PAYOUT_WITHDRAW_TOTAL_SUPPLY);
     enqueue_withdraw(&mut scenario, &mut book, min_withdraw!());
 
     // payout = floor(min_withdraw * 1 / (min_withdraw + 1)) = 0.
@@ -1974,7 +1974,7 @@ fun priced_withdraw_that_rounds_to_zero_payout_refunds() {
 #[test]
 fun supply_at_min_executable_plp_price_fills() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(ONE_PLP);
+    book.mnt_lk(ONE_PLP);
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -2005,7 +2005,7 @@ fun supply_at_min_executable_plp_price_fills() {
 #[test]
 fun supply_below_min_executable_plp_price_refunds() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(ONE_PLP);
+    book.mnt_lk(ONE_PLP);
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -2036,7 +2036,7 @@ fun supply_below_min_executable_plp_price_refunds() {
 #[test]
 fun supply_at_max_executable_plp_price_fills() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(ONE_PLP);
+    book.mnt_lk(ONE_PLP);
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -2067,7 +2067,7 @@ fun supply_at_max_executable_plp_price_fills() {
 #[test]
 fun supply_above_max_executable_plp_price_refunds() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(ONE_PLP);
+    book.mnt_lk(ONE_PLP);
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -2098,7 +2098,7 @@ fun supply_above_max_executable_plp_price_refunds() {
 #[test]
 fun oversized_supply_that_exceeds_u64_shares_refunds() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(ONE_PLP);
+    book.mnt_lk(ONE_PLP);
     let payment = coin::mint_for_testing<USDC>(std::u64::max_value!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -2132,7 +2132,7 @@ fun oversized_supply_that_exceeds_u64_shares_refunds() {
 fun supply_that_exceeds_remaining_plp_headroom_fills_the_representable_prefix() {
     let (mut scenario, mut book, mut ledger) = setup();
     let near_max_total_supply = std::u64::max_value!() - NEAR_MAX_SUPPLY_HEADROOM;
-    book.mint_locked(near_max_total_supply);
+    book.mnt_lk(near_max_total_supply);
     let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -2166,7 +2166,7 @@ fun supply_that_exceeds_remaining_plp_headroom_fills_the_representable_prefix() 
 #[test]
 fun non_executable_supply_refunds_spend_supply_budget() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(ONE_PLP);
+    book.mnt_lk(ONE_PLP);
     let mut i = 0u64;
     while (i < 3) {
         let payment = coin::mint_for_testing<USDC>(min_supply!(), scenario.ctx());
@@ -2201,7 +2201,7 @@ fun non_executable_supply_refunds_spend_supply_budget() {
 #[test]
 fun non_executable_withdraw_refunds_spend_withdraw_budget() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(ZERO_PAYOUT_WITHDRAW_TOTAL_SUPPLY);
+    book.mnt_lk(ZERO_PAYOUT_WITHDRAW_TOTAL_SUPPLY);
     enqueue_withdraw(&mut scenario, &mut book, min_withdraw!());
     enqueue_withdraw(&mut scenario, &mut book, min_withdraw!());
 
@@ -2387,7 +2387,7 @@ fun lock_and_fill_supply(
     locked: u64,
     supplied: u64,
 ) {
-    book.mint_locked(locked);
+    book.mnt_lk(locked);
     let payment = coin::mint_for_testing<USDC>(supplied, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
     let supply_cutoff = book.next_sup();
@@ -2445,9 +2445,9 @@ fun assert_drain_summary(
     withdrawals_filled: u64,
     requests_processed: u64,
 ) {
-    assert_eq!(summary.sups_filled(), supplies_filled);
-    assert_eq!(summary.wds_filled(), withdrawals_filled);
-    assert_eq!(summary.processed(), requests_processed);
+    assert_eq!(summary.sup_fl(), supplies_filled);
+    assert_eq!(summary.wd_fl(), withdrawals_filled);
+    assert_eq!(summary.procd(), requests_processed);
 }
 
 fun finish(scenario: Scenario, book: LpBook<LP_BOOK_TESTS>, ledger: Ledger) {
@@ -2459,12 +2459,12 @@ fun finish(scenario: Scenario, book: LpBook<LP_BOOK_TESTS>, ledger: Ledger) {
 // === Partial-fill follow-ups: cancel, and repeated partials ===
 
 /// Cancelling after a partial fill must return only what is still escrowed — the
-/// filled part already became PLP. Pins that `remove_for` reads the entry's
+/// filled part already became PLP. Pins that `rm_for` reads the entry's
 /// reduced amount rather than the amount originally requested.
 #[test]
 fun cancel_after_a_partial_fill_refunds_only_the_remainder() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     let payment = coin::mint_for_testing<USDC>(30_000_000, scenario.ctx());
     let index = book.request_supply(payment, alice_id(), ALICE, NO_MIN_OUTPUT);
 
@@ -2489,7 +2489,7 @@ fun cancel_after_a_partial_fill_refunds_only_the_remainder() {
 #[test]
 fun repeated_partial_fills_complete_the_request() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(30_000_000);
+    book.mnt_lk(30_000_000);
     // 30 USDC asking 20 PLP: a 2/3 rate, comfortably under the 1.0 mark.
     let payment = coin::mint_for_testing<USDC>(30_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, 20_000_000);
@@ -2528,7 +2528,7 @@ fun repeated_partial_fills_complete_the_request() {
 #[test]
 fun carried_limit_rounds_up_and_refuses_a_fill_below_the_requested_price() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(20_000_000);
+    book.mnt_lk(20_000_000);
     let payment = coin::mint_for_testing<USDC>(40_000_001, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, 26_666_667);
 
@@ -2584,7 +2584,7 @@ fun drain_at_two_thirds(
 #[test]
 fun supply_prefix_below_the_requests_price_is_carried_not_filled() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(20_000_000);
+    book.mnt_lk(20_000_000);
     let payment = coin::mint_for_testing<USDC>(30_000_000, scenario.ctx());
     book.request_supply(payment, alice_id(), ALICE, 20_000_000);
 
@@ -2608,7 +2608,7 @@ fun supply_prefix_below_the_requests_price_is_carried_not_filled() {
 #[test]
 fun withdraw_prefix_below_the_requests_price_is_carried_not_paid() {
     let (mut scenario, mut book, mut ledger) = setup();
-    book.mint_locked(50_000_000);
+    book.mnt_lk(50_000_000);
     seed_idle(&mut ledger, 10_000_001);
     enqueue_withdraw_with_limit(&mut scenario, &mut book, 30_000_000, 45_000_000);
 

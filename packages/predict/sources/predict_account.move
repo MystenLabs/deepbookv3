@@ -59,7 +59,7 @@ public struct PredictData has store {
 /// Return whether an account holds a position for SDK and devInspect state reads.
 public fun has_position(account: &Account, expiry_market_id: ID, order_id: u256): bool {
     if (!account.has_data<PredictApp>()) return false;
-    data(account).positions.contains(position_key(expiry_market_id, order_id))
+    data(account).positions.contains(pos_k(expiry_market_id, order_id))
 }
 
 /// Return the sticky builder-code ID, if set.
@@ -117,7 +117,7 @@ public(package) fun position_opened_at_ms(
     order_id: u256,
 ): u64 {
     let d = data(account);
-    let key = position_key(expiry_market_id, order_id);
+    let key = pos_k(expiry_market_id, order_id);
     assert!(d.positions.contains(key), EPositionNotFound);
     d.positions[key].opened_at_ms
 }
@@ -135,7 +135,7 @@ public(package) fun add_position(
     ctx: &mut TxContext,
 ) {
     let d = data_mut(account, ctx);
-    let key = position_key(expiry_market_id, order_id);
+    let key = pos_k(expiry_market_id, order_id);
     assert!(!d.positions.contains(key), EPositionAlreadyExists);
     d.positions.add(key, Position { root_id: position_root_id, opened_at_ms });
 }
@@ -149,7 +149,7 @@ public(package) fun remove_pos(
     ctx: &mut TxContext,
 ): u256 {
     let d = data_mut(account, ctx);
-    let key = position_key(expiry_market_id, order_id);
+    let key = pos_k(expiry_market_id, order_id);
     assert!(d.positions.contains(key), EPositionNotFound);
     let Position { root_id, .. } = d.positions.remove(key);
     root_id
@@ -175,6 +175,6 @@ fun new_data(ctx: &mut TxContext): PredictData {
     }
 }
 
-fun position_key(expiry_market_id: ID, order_id: u256): PositionKey {
+fun pos_k(expiry_market_id: ID, order_id: u256): PositionKey {
     PositionKey { expiry_market_id, order_id }
 }

@@ -115,8 +115,8 @@ public struct DrainSummary has copy, drop {
 public(package) fun new<LP>(treasury_cap: TreasuryCap<LP>, ctx: &mut TxContext): LpBook<LP> {
     LpBook {
         treasury_cap,
-        supply_queue: queue_new(ctx),
-        withdraw_queue: queue_new(ctx),
+        supply_queue: q_new(ctx),
+        withdraw_queue: q_new(ctx),
         locked_lp: balance::zero(),
     }
 }
@@ -128,7 +128,7 @@ public(package) fun total_supply<LP>(book: &LpBook<LP>): u64 {
 /// Mint the permanent minimum-liquidity shares held by the book and never
 /// withdrawable, keeping `total_supply > 0` after genesis so the supply==0
 /// bootstrap branch is structurally unreachable. Called once by `plp::lock_capital`.
-public(package) fun mint_locked<LP>(book: &mut LpBook<LP>, amount: u64) {
+public(package) fun mnt_lk<LP>(book: &mut LpBook<LP>, amount: u64) {
     book.locked_lp.join(book.treasury_cap.mint_balance(amount));
 }
 
@@ -179,7 +179,7 @@ public(package) fun cancel_supply_request<LP>(
     recipient: address,
     index: u64,
 ): (ID, u64, Balance<USDC>) {
-    let (request, refund) = book.supply_queue.remove_for(index, recipient);
+    let (request, refund) = book.supply_queue.rm_for(index, recipient);
     (request.account_id, request.amount, refund)
 }
 
@@ -188,7 +188,7 @@ public(package) fun cancel_withdraw_request<LP>(
     recipient: address,
     index: u64,
 ): (ID, u64, Balance<LP>) {
-    let (request, refund) = book.withdraw_queue.remove_for(index, recipient);
+    let (request, refund) = book.withdraw_queue.rm_for(index, recipient);
     (request.account_id, request.amount, refund)
 }
 
@@ -196,7 +196,7 @@ public(package) fun new_mark(pool_value: u64, total_supply: u64): FlushMark {
     FlushMark {
         pool_value,
         total_supply,
-        executable: is_exec_mark(pool_value, total_supply),
+        executable: ex_mrk(pool_value, total_supply),
     }
 }
 
@@ -220,15 +220,15 @@ public(package) fun wd_rate(fees: &FeeRates): u64 {
     fees.withdraw
 }
 
-public(package) fun sups_filled(summary: &DrainSummary): u64 {
+public(package) fun sup_fl(summary: &DrainSummary): u64 {
     summary.supplies_filled
 }
 
-public(package) fun wds_filled(summary: &DrainSummary): u64 {
+public(package) fun wd_fl(summary: &DrainSummary): u64 {
     summary.withdrawals_filled
 }
 
-public(package) fun processed(summary: &DrainSummary): u64 {
+public(package) fun procd(summary: &DrainSummary): u64 {
     summary.requests_processed
 }
 
@@ -272,7 +272,7 @@ public(package) fun drain<LP>(
     max_pool_value: u64,
     ctx: &mut TxContext,
 ): DrainSummary {
-    let (supplies_filled, supplies_processed) = drain_supply(
+    let (supplies_filled, supplies_processed) = dr_sup(
         book,
         ledger,
         &mark,
@@ -302,7 +302,7 @@ public(package) fun drain<LP>(
     }
 }
 
-fun drain_supply<LP>(
+fun dr_sup<LP>(
     book: &mut LpBook<LP>,
     ledger: &mut Ledger,
     mark: &FlushMark,
@@ -321,20 +321,20 @@ fun drain_supply<LP>(
     // idle, raising pool value by exactly `amount`.
     let mut pool_value = mark.pool_value;
 
-    while (under_budget(budget, processed) && !book.supply_queue.is_empty()) {
-        let request = book.supply_queue.front_req();
+    while (in_bud(budget, processed) && !book.supply_queue.is_empty()) {
+        let request = book.supply_queue.frt_rq();
         // Eligibility cutoff: a request younger than the flush's snapshot instant
         // waits for the next mark. Indexes are monotone along the strict-FIFO
         // queue, so the first too-young head ends the pass. Without this, dropping
         // the queue gates would let a requester watch the frozen mark form and
         // submit against a price it already knows is stale.
         if (request.index >= cutoff) break;
-        let quote = mark.quote_shares(fees, request.amount);
+        let quote = mark.q_shr(fees, request.amount);
         if (quote.is_none()) {
             processed = processed + 1;
             quote.destroy_none();
             let (request, escrowed) = book.supply_queue.pop_front();
-            refund_sup(
+            rf_sup(
                 pool_vault_id,
                 request,
                 escrowed,
@@ -352,7 +352,7 @@ fun drain_supply<LP>(
                 let missed_flushes = request.missed_flushes + 1;
                 if (missed_flushes >= max_limit_misses) {
                     let (request, escrowed) = book.supply_queue.pop_front();
-                    refund_sup(
+                    rf_sup(
                         pool_vault_id,
                         request,
                         escrowed,
@@ -360,7 +360,7 @@ fun drain_supply<LP>(
                         book.supply_queue.pending,
                     );
                 } else {
-                    book.supply_queue.note_miss();
+                    book.supply_queue.nt_mis();
                     lim_miss(
                         pool_vault_id,
                         &request,
@@ -377,7 +377,7 @@ fun drain_supply<LP>(
                 let headroom = max_pool_value.saturating_sub(pool_value);
                 let fill_amount = request.amount.min(headroom);
                 let partial = fill_amount < request.amount;
-                let fill_quote = mark.quote_shares(fees, fill_amount);
+                let fill_quote = mark.q_shr(fees, fill_amount);
                 if (fill_quote.is_none()) {
                     // No room, or a prefix so small it prices to zero shares. Stop the
                     // pass: with the cap reached, nothing behind this head could fill
@@ -393,7 +393,7 @@ fun drain_supply<LP>(
                     if (!partial) {
                         processed = processed + 1;
                         let (request, escrowed) = book.supply_queue.pop_front();
-                        refund_sup(
+                        rf_sup(
                             pool_vault_id,
                             request,
                             escrowed,
@@ -416,7 +416,7 @@ fun drain_supply<LP>(
                 if (fill_shares < min_for_prefix) break;
                 processed = processed + 1;
                 let escrowed = if (partial) {
-                    book.supply_queue.fill_partial(fill_amount)
+                    book.supply_queue.f_part(fill_amount)
                 } else {
                     let (_, escrowed) = book.supply_queue.pop_front();
                     escrowed
@@ -459,17 +459,17 @@ fun drain_wd<LP>(
     let mut filled = 0;
     let mut processed = 0;
 
-    while (under_budget(budget, processed) && !book.withdraw_queue.is_empty()) {
-        let request = book.withdraw_queue.front_req();
+    while (in_bud(budget, processed) && !book.withdraw_queue.is_empty()) {
+        let request = book.withdraw_queue.frt_rq();
         // Same eligibility cutoff as the supply pass: fills only pre-snapshot
         // requests at this flush's mark.
         if (request.index >= cutoff) break;
-        let quote = mark.quote_usdc(fees, request.amount);
+        let quote = mark.q_usdc(fees, request.amount);
         if (quote.is_none()) {
             quote.destroy_none();
             let (request, escrowed_lp) = book.withdraw_queue.pop_front();
             processed = processed + 1;
-            refund_wd(
+            rf_wd(
                 pool_vault_id,
                 request,
                 escrowed_lp,
@@ -483,7 +483,7 @@ fun drain_wd<LP>(
                 let missed_flushes = request.missed_flushes + 1;
                 if (missed_flushes >= max_limit_misses) {
                     let (request, escrowed_lp) = book.withdraw_queue.pop_front();
-                    refund_wd(
+                    rf_wd(
                         pool_vault_id,
                         request,
                         escrowed_lp,
@@ -491,7 +491,7 @@ fun drain_wd<LP>(
                         book.withdraw_queue.pending,
                     );
                 } else {
-                    book.withdraw_queue.note_miss();
+                    book.withdraw_queue.nt_mis();
                     lim_miss(
                         pool_vault_id,
                         &request,
@@ -539,7 +539,7 @@ fun drain_wd<LP>(
                         affordable,
                         request.amount,
                     );
-                    let partial_quote = mark.quote_usdc(fees, affordable);
+                    let partial_quote = mark.q_usdc(fees, affordable);
                     if (partial_quote.is_none() || partial_quote.borrow().output < min_for_prefix) {
                         // Idle buys no whole share, or those shares price to nothing.
                         // Carry the head and stop, as the dry queue always has.
@@ -553,12 +553,12 @@ fun drain_wd<LP>(
                 };
                 let partial = burn_shares < request.amount;
                 let escrowed_lp = if (partial) {
-                    book.withdraw_queue.fill_partial(burn_shares)
+                    book.withdraw_queue.f_part(burn_shares)
                 } else {
                     let (_, escrowed_lp) = book.withdraw_queue.pop_front();
                     escrowed_lp
                 };
-                let payout_cash = ledger.take_idle(payout);
+                let payout_cash = ledger.tk_idl(payout);
                 book.treasury_cap.burn(escrowed_lp.into_coin(ctx));
                 balance::send_funds(payout_cash, request.recipient);
                 vault_events::wd_done(
@@ -585,12 +585,12 @@ fun drain_wd<LP>(
 }
 
 /// Whether another request fits the budget: an unbounded (`None`) budget never
-/// blocks; a bounded budget allows fills/refunds until `processed` reaches it.
-fun under_budget(budget: &Option<u64>, processed: u64): bool {
+/// blocks; a bounded budget allows fills/refunds until `procd` reaches it.
+fun in_bud(budget: &Option<u64>, processed: u64): bool {
     budget.is_none() || processed < *budget.borrow()
 }
 
-fun refund_sup(
+fun rf_sup(
     pool_vault_id: ID,
     request: RequestEntry,
     escrowed: Balance<USDC>,
@@ -610,7 +610,7 @@ fun refund_sup(
     );
 }
 
-fun refund_wd<LP>(
+fun rf_wd<LP>(
     pool_vault_id: ID,
     request: RequestEntry,
     escrowed_lp: Balance<LP>,
@@ -654,7 +654,7 @@ fun lim_miss(
 
 // === Queue Helpers ===
 
-fun queue_new<T>(ctx: &mut TxContext): RequestQueue<T> {
+fun q_new<T>(ctx: &mut TxContext): RequestQueue<T> {
     RequestQueue {
         pages: table::new(ctx),
         head_page_id: option::none(),
@@ -678,7 +678,7 @@ fun enqueue<T>(
 ): u64 {
     let index = queue.next_index;
     queue.next_index = index + 1;
-    let page_id = queue.ensure_page(index);
+    let page_id = queue.ens_pg(index);
     let amount = escrow.value();
     queue
         .pages
@@ -697,14 +697,14 @@ fun enqueue<T>(
     index
 }
 
-fun front_req<T>(queue: &RequestQueue<T>): RequestEntry {
+fun frt_rq<T>(queue: &RequestQueue<T>): RequestEntry {
     assert!(queue.pending > 0, ERequestNotFound);
     let page_id = *queue.head_page_id.borrow();
     queue.pages[page_id].entries[0]
 }
 
 fun pop_front<T>(queue: &mut RequestQueue<T>): (RequestEntry, Balance<T>) {
-    let request = queue.front_req();
+    let request = queue.frt_rq();
     queue.remove(request.index)
 }
 
@@ -716,7 +716,7 @@ fun pop_front<T>(queue: &mut RequestQueue<T>): (RequestEntry, Balance<T>) {
 /// asking for the same *price* it originally did, and it is rounded **up** so the
 /// carried limit is never laxer than what the requester signed up for: at worst they
 /// are held to a fractionally stricter price, never a worse one.
-fun fill_partial<T>(queue: &mut RequestQueue<T>, filled: u64): Balance<T> {
+fun f_part<T>(queue: &mut RequestQueue<T>, filled: u64): Balance<T> {
     assert!(queue.pending > 0, ERequestNotFound);
     let page_id = *queue.head_page_id.borrow();
     let entry = &mut queue.pages.borrow_mut(page_id).entries[0];
@@ -732,7 +732,7 @@ fun fill_partial<T>(queue: &mut RequestQueue<T>, filled: u64): Balance<T> {
 /// Persist a miss on the head so it survives to the next flush. Only called when the
 /// request keeps an attempt; a miss that refunds counts off the caller's copy instead,
 /// so the refund path writes no page.
-fun note_miss<T>(queue: &mut RequestQueue<T>) {
+fun nt_mis<T>(queue: &mut RequestQueue<T>) {
     assert!(queue.pending > 0, ERequestNotFound);
     let page_id = *queue.head_page_id.borrow();
     let entry = &mut queue.pages.borrow_mut(page_id).entries[0];
@@ -744,19 +744,19 @@ fun remove<T>(queue: &mut RequestQueue<T>, index: u64): (RequestEntry, Balance<T
     assert!(queue.pages.contains(page_id), ERequestNotFound);
     let (request, page_empty) = {
         let page = queue.pages.borrow_mut(page_id);
-        let offset = entry_offset(&page.entries, index);
+        let offset = ent_of(&page.entries, index);
         let request = page.entries.remove(offset);
         (request, page.entries.length() == 0)
     };
     if (page_empty) {
-        queue.unlink_page(page_id);
+        queue.unl_pg(page_id);
     };
     queue.pending = queue.pending - 1;
     let escrow = queue.escrow.split(request.amount);
     (request, escrow)
 }
 
-fun remove_for<T>(
+fun rm_for<T>(
     queue: &mut RequestQueue<T>,
     index: u64,
     recipient: address,
@@ -764,12 +764,12 @@ fun remove_for<T>(
     let page_id = page_of(index);
     assert!(queue.pages.contains(page_id), ERequestNotFound);
     let page = &queue.pages[page_id];
-    let offset = entry_offset(&page.entries, index);
+    let offset = ent_of(&page.entries, index);
     assert!(page.entries[offset].recipient == recipient, ENotRequestOwner);
     queue.remove(index)
 }
 
-fun ensure_page<T>(queue: &mut RequestQueue<T>, index: u64): u64 {
+fun ens_pg<T>(queue: &mut RequestQueue<T>, index: u64): u64 {
     let next_page_id = page_of(index);
     if (queue.tail_page_id.is_none()) {
         queue.pages.add(next_page_id, new_page(option::none(), option::none()));
@@ -793,7 +793,7 @@ fun new_page(prev: Option<u64>, next: Option<u64>): RequestPage {
     RequestPage { prev, next, entries: vector[] }
 }
 
-fun unlink_page<T>(queue: &mut RequestQueue<T>, page_id: u64) {
+fun unl_pg<T>(queue: &mut RequestQueue<T>, page_id: u64) {
     let RequestPage { prev, next, entries } = queue.pages.remove(page_id);
     entries.destroy_empty();
 
@@ -816,7 +816,7 @@ fun page_of(index: u64): u64 {
     index / PAGE_CAPACITY
 }
 
-fun entry_offset(entries: &vector<RequestEntry>, index: u64): u64 {
+fun ent_of(entries: &vector<RequestEntry>, index: u64): u64 {
     let offset = entries.find_index!(|e| e.index == index);
     assert!(offset.is_some(), ERequestNotFound);
     offset.destroy_some()
@@ -830,7 +830,7 @@ fun entry_offset(entries: &vector<RequestEntry>, index: u64): u64 {
 /// as USDC no shares were issued against, which is how it accrues to existing
 /// holders. `None` means the mark/request pair is not executable and the queued
 /// request must be refunded.
-fun quote_shares(mark: &FlushMark, fees: &FeeRates, amount: u64): Option<FillQuote> {
+fun q_shr(mark: &FlushMark, fees: &FeeRates, amount: u64): Option<FillQuote> {
     if (!mark.executable) return option::none();
     let fee = fee_on(amount, fees.supply);
     // = net * total_supply / pool_value, round down (supplier mints ≤1 ulp
@@ -845,7 +845,7 @@ fun quote_shares(mark: &FlushMark, fees: &FeeRates, amount: u64): Option<FillQuo
 /// full `shares` are burned, which is how it accrues to remaining holders. `None`
 /// means the mark/request pair is not executable and the queued request must be
 /// refunded.
-fun quote_usdc(mark: &FlushMark, fees: &FeeRates, shares: u64): Option<FillQuote> {
+fun q_usdc(mark: &FlushMark, fees: &FeeRates, shares: u64): Option<FillQuote> {
     if (!mark.executable) return option::none();
     // = shares * pool_value / total_supply, round down (withdrawer is paid ≤1 ulp
     // less; the pool keeps the dust).
@@ -865,7 +865,7 @@ fun fee_on(amount: u64, rate: u64): u64 {
     math::mul_div_up(amount, rate, math::float_scaling!())
 }
 
-fun is_exec_mark(pool_value: u64, total_supply: u64): bool {
+fun ex_mrk(pool_value: u64, total_supply: u64): bool {
     if (total_supply == 0) return false;
     // Executable iff the mark price is within band× of unit parity in both
     // directions (USDC and PLP share 6 decimals, so unit price is raw-unit

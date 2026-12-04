@@ -57,7 +57,7 @@ fun free_cash_nets_out_the_impact_escrow_and_floors_at_zero() {
 
     // Cash 40 with 30 earmarked leaves 10 free.
     cash.receive(coin::mint_for_testing<USDC>(FEE_AMOUNT, ctx).into_balance());
-    cash.add_impact(INVENTORY_IMPACT_CHARGE);
+    cash.add_im(INVENTORY_IMPACT_CHARGE);
     assert_eq!(cash.free_cash(), FEE_AMOUNT - INVENTORY_IMPACT_CHARGE);
 
     // Pay out past the earmark — 5 cash against a 30 escrow. Free cash floors at
@@ -77,13 +77,13 @@ fun inventory_impact_reserve_isolated_from_free_cash() {
 
     // The charge has already arrived in custody when the market earmarks it.
     cash.receive(coin::mint_for_testing<USDC>(CASH_AMOUNT, ctx).into_balance());
-    cash.add_impact(INVENTORY_IMPACT_CHARGE);
+    cash.add_im(INVENTORY_IMPACT_CHARGE);
 
     assert_eq!(cash.inventory_impact_reserve(), INVENTORY_IMPACT_CHARGE);
     assert_eq!(cash.required_cash(REQUIRED_PAYOUT_LIABILITY), 131);
     assert_eq!(cash.free_cash(), CASH_AMOUNT - INVENTORY_IMPACT_CHARGE);
 
-    let rebate = cash.pay_rebate(INVENTORY_IMPACT_REBATE);
+    let rebate = cash.pay_rb(INVENTORY_IMPACT_REBATE);
     assert_eq!(rebate.value(), INVENTORY_IMPACT_REBATE);
     assert_eq!(cash.inventory_impact_reserve(), INVENTORY_IMPACT_CHARGE - INVENTORY_IMPACT_REBATE);
     assert_eq!(cash.balance(), CASH_AMOUNT - INVENTORY_IMPACT_REBATE);
@@ -100,9 +100,9 @@ fun inventory_impact_rebate_cannot_spend_ordinary_cash() {
     let ctx = &mut tx_context::dummy();
     let mut cash = expiry_cash::new();
     cash.receive(coin::mint_for_testing<USDC>(CASH_AMOUNT, ctx).into_balance());
-    cash.add_impact(INVENTORY_IMPACT_CHARGE);
+    cash.add_im(INVENTORY_IMPACT_CHARGE);
 
-    let unexpected = cash.pay_rebate(INVENTORY_IMPACT_CHARGE + 1);
+    let unexpected = cash.pay_rb(INVENTORY_IMPACT_CHARGE + 1);
     destroy(unexpected);
     abort 999
 }
@@ -112,7 +112,7 @@ fun settlement_release_turns_residual_escrow_into_surplus() {
     let ctx = &mut tx_context::dummy();
     let mut cash = expiry_cash::new();
     cash.receive(coin::mint_for_testing<USDC>(INVENTORY_IMPACT_CHARGE, ctx).into_balance());
-    cash.add_impact(INVENTORY_IMPACT_CHARGE);
+    cash.add_im(INVENTORY_IMPACT_CHARGE);
 
     cash.free_imp();
 

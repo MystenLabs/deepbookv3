@@ -150,7 +150,7 @@ fun ensure_node_keeps_the_tree_balanced() {
     destroy(tree);
 }
 
-// === has_nodes ===
+// === has_ns ===
 
 #[test]
 fun has_nodes_requires_both_finite_boundaries() {
@@ -159,19 +159,19 @@ fun has_nodes_requires_both_finite_boundaries() {
     let pos_inf = constants::pos_inf_tick!();
 
     // The sentinels never need a node.
-    assert!(tree.has_nodes(0, pos_inf));
-    assert!(!tree.has_nodes(LOWER, pos_inf));
-    assert!(!tree.has_nodes(0, HIGHER));
-    assert!(!tree.has_nodes(LOWER, HIGHER));
+    assert!(tree.has_ns(0, pos_inf));
+    assert!(!tree.has_ns(LOWER, pos_inf));
+    assert!(!tree.has_ns(0, HIGHER));
+    assert!(!tree.has_ns(LOWER, HIGHER));
 
     tree.ens_node(LOWER);
-    assert!(tree.has_nodes(LOWER, pos_inf));
-    assert!(!tree.has_nodes(LOWER, HIGHER));
-    assert!(!tree.has_nodes(0, HIGHER));
+    assert!(tree.has_ns(LOWER, pos_inf));
+    assert!(!tree.has_ns(LOWER, HIGHER));
+    assert!(!tree.has_ns(0, HIGHER));
 
     tree.ens_node(HIGHER);
-    assert!(tree.has_nodes(LOWER, HIGHER));
-    assert!(tree.has_nodes(0, HIGHER));
+    assert!(tree.has_ns(LOWER, HIGHER));
+    assert!(tree.has_ns(0, HIGHER));
     destroy(tree);
 }
 
@@ -305,8 +305,8 @@ fun a_pinned_boundary_survives_the_close_that_empties_it() {
 
     // LOWER stays as a zero leaf for the waiting order; unpinned HIGHER is pruned.
     assert_eq!(tree.node_count(), 1);
-    assert!(tree.has_nodes(LOWER, constants::pos_inf_tick!()));
-    assert!(!tree.has_nodes(HIGHER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(LOWER, constants::pos_inf_tick!()));
+    assert!(!tree.has_ns(HIGHER, constants::pos_inf_tick!()));
     assert_reserve_terms(&tree, 0, 0);
     tree.assert_tree_invariant_for_testing();
 
@@ -326,7 +326,7 @@ fun pinning_both_boundaries_keeps_both_after_a_full_close() {
     tree.remove_range(LOWER, HIGHER, Q, &pins(vector[LOWER, HIGHER]));
 
     assert_eq!(tree.node_count(), 2);
-    assert!(tree.has_nodes(LOWER, HIGHER));
+    assert!(tree.has_ns(LOWER, HIGHER));
     assert_reserve_terms(&tree, 0, 0);
     tree.assert_tree_invariant_for_testing();
     destroy(tree);
@@ -346,7 +346,7 @@ fun a_pinned_zero_leaf_survives_release_snapshot() {
 
     // Release collects every live-zero node except the pinned one.
     assert_eq!(tree.node_count(), 1);
-    assert!(tree.has_nodes(LOWER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(LOWER, constants::pos_inf_tick!()));
     tree.assert_tree_invariant_for_testing();
 
     // Once the order finishes and unpins, the next release collects it.
@@ -377,7 +377,7 @@ fun a_pinned_husk_survives_release_while_unpinned_husks_go() {
 
     tree.snap_done(&pinned);
     assert_eq!(tree.node_count(), 1);
-    assert!(tree.has_nodes(RANGE_A_LOWER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(RANGE_A_LOWER, constants::pos_inf_tick!()));
     assert_eq!(tree.walk_linear(&pricer, tick_size()), 0);
     tree.assert_tree_invariant_for_testing();
 
@@ -411,7 +411,7 @@ fun prune_removes_an_empty_unpinned_node() {
     assert!(tree.prune_n(LOWER, &pins(vector[HIGHER])));
 
     assert_eq!(tree.node_count(), 0);
-    assert!(!tree.has_nodes(LOWER, constants::pos_inf_tick!()));
+    assert!(!tree.has_ns(LOWER, constants::pos_inf_tick!()));
     assert_eq!(tree.assert_tree_invariant_for_testing(), 0);
     destroy(tree);
 }
@@ -425,7 +425,7 @@ fun prune_keeps_a_pinned_empty_node() {
     assert!(!tree.prune_n(LOWER, &pins(vector[LOWER])));
 
     assert_eq!(tree.node_count(), 1);
-    assert!(tree.has_nodes(LOWER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(LOWER, constants::pos_inf_tick!()));
     destroy(tree);
 }
 
@@ -500,8 +500,8 @@ fun prune_of_a_root_with_two_children_rejoins_the_survivors() {
     assert!(tree.prune_n(HIGHER, &vec_map::empty()));
 
     assert_eq!(tree.node_count(), 2);
-    assert!(tree.has_nodes(LOWER, OTHER));
-    assert!(!tree.has_nodes(HIGHER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(LOWER, OTHER));
+    assert!(!tree.has_ns(HIGHER, constants::pos_inf_tick!()));
     assert_eq!(tree.assert_tree_invariant_for_testing(), 2);
     destroy(tree);
 }
