@@ -169,7 +169,7 @@ fun a_new_generation_supersedes_a_stale_snapshot_and_release_purges_its_husks() 
     tree.snap_on(1);
     // Generation 1's flush aborts after this range is emptied to husks.
     tree.remove_range(RANGE_A_LOWER, RANGE_A_HIGHER, Q_A, &vec_map::empty());
-    tree.snap_off();
+    tree.snp_of();
 
     tree.insert_range(RANGE_B_LOWER, RANGE_B_HIGHER, Q_B);
     second_instant_reference.insert_range(RANGE_B_LOWER, RANGE_B_HIGHER, Q_B);
@@ -238,7 +238,7 @@ fun releasing_a_root_husk_with_two_children_rejoins_the_survivors() {
 
     // Ascending one-sided inserts at three ticks balance to the middle tick as
     // root; husking it forces `detach_tick` through the two-children rejoin
-    // (`jn_tr`/`take_min`), not the leaf shortcut.
+    // (`jn_tr`/`tk_min`), not the leaf shortcut.
     tree.insert_range(RANGE_A_LOWER, pos_inf_tick(), Q_A);
     tree.insert_range(RANGE_A_HIGHER, pos_inf_tick(), Q_B);
     tree.insert_range(RANGE_C_HIGHER, pos_inf_tick(), Q_C);

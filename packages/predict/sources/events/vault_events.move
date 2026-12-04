@@ -375,7 +375,7 @@ public(package) fun profit(
     });
 }
 
-public(package) fun exp_pnl(
+public(package) fun ex_pnl(
     pool_vault_id: ID,
     expiry_market_id: ID,
     propbook_underlying_id: u32,
@@ -421,7 +421,7 @@ public(package) fun pnl(
     });
 }
 
-public(package) fun sup_req(
+public(package) fun sp_req(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -461,7 +461,7 @@ public(package) fun wd_req(
     });
 }
 
-public(package) fun req_cxl(
+public(package) fun rq_cxl(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -483,7 +483,7 @@ public(package) fun req_cxl(
     });
 }
 
-public(package) fun lim_miss(
+public(package) fun lm_mis(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -509,7 +509,7 @@ public(package) fun lim_miss(
     });
 }
 
-public(package) fun sup_done(
+public(package) fun sp_dn(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -533,7 +533,7 @@ public(package) fun sup_done(
     });
 }
 
-public(package) fun wd_done(
+public(package) fun wd_dn(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -615,11 +615,11 @@ public(package) fun cp_lck(pool_vault_id: ID, amount: u64) {
     event::emit(CapitalLocked { pool_vault_id, amount });
 }
 
-public(package) fun usdc_in(pool_vault_id: ID, contributor: address, amount: u64) {
+public(package) fun usdcin(pool_vault_id: ID, contributor: address, amount: u64) {
     event::emit(UsdcAddedToPlp { pool_vault_id, contributor, amount });
 }
 
-public(package) fun inc_add(pool_vault_id: ID, sponsor: address, amount: u64, reserve_after: u64) {
+public(package) fun ic_add(pool_vault_id: ID, sponsor: address, amount: u64, reserve_after: u64) {
     event::emit(FeeIncentivesSponsored {
         pool_vault_id,
         sponsor,
@@ -632,7 +632,7 @@ public(package) fun ic_wd(pool_vault_id: ID, amount: u64, reserve_after: u64) {
     event::emit(FeeIncentivesWithdrawn { pool_vault_id, amount, reserve_after });
 }
 
-public(package) fun cap_snap(
+public(package) fun cp_snp(
     pool_vault_id: ID,
     expiry_market_id: ID,
     fee_incentive_lifetime_cap: u64,
@@ -644,7 +644,7 @@ public(package) fun cap_snap(
     });
 }
 
-public(package) fun inc_out(
+public(package) fun ic_out(
     pool_vault_id: ID,
     expiry_market_id: ID,
     amount: u64,
@@ -662,7 +662,7 @@ public(package) fun inc_out(
     });
 }
 
-public(package) fun inc_back(
+public(package) fun ic_bck(
     pool_vault_id: ID,
     expiry_market_id: ID,
     amount: u64,

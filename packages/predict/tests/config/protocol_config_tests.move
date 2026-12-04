@@ -75,11 +75,11 @@ fun set_ewma_params_and_enabled_update_config() {
 #[test]
 fun new_config_ships_with_no_retry() {
     let (scenario, reg, mut config, admin_cap) = test_helpers::begin_registry_test();
-    assert_eq!(config.req_att(), 1);
+    assert_eq!(config.rq_att(), 1);
 
     // And the admin path moves it, so the getter is not reading a frozen constant.
     config.set_lp_request_limit_flush_attempts(&admin_cap, 3);
-    assert_eq!(config.req_att(), 3);
+    assert_eq!(config.rq_att(), 3);
 
     destroy(admin_cap);
     return_shared(reg);
@@ -106,10 +106,10 @@ fun set_lp_request_limit_flush_attempts_during_valuation_aborts() {
 #[test]
 fun new_config_ships_with_500k_usdc_cap() {
     let (scenario, reg, mut config, admin_cap) = test_helpers::begin_registry_test();
-    assert_eq!(config.max_pool(), DEFAULT_MAX_LP_POOL_VALUE);
+    assert_eq!(config.mx_pol(), DEFAULT_MAX_LP_POOL_VALUE);
 
     config.set_max_lp_pool_value(&admin_cap, UPDATED_MAX_LP_POOL_VALUE);
-    assert_eq!(config.max_pool(), UPDATED_MAX_LP_POOL_VALUE);
+    assert_eq!(config.mx_pol(), UPDATED_MAX_LP_POOL_VALUE);
 
     destroy(admin_cap);
     return_shared(reg);
@@ -378,13 +378,13 @@ fun set_protocol_reserve_profit_share_during_valuation_aborts() {
 #[test]
 fun max_valuation_window_ships_at_five_minutes_and_is_tunable() {
     let (scenario, reg, mut config, admin_cap) = test_helpers::begin_registry_test();
-    assert_eq!(config.val_win(), 5 * constants::one_minute_ms!());
+    assert_eq!(config.valwin(), 5 * constants::one_minute_ms!());
 
     config.set_max_valuation_window_ms(
         &admin_cap,
         config_constants::min_max_valuation_window_ms!(),
     );
-    assert_eq!(config.val_win(), config_constants::min_max_valuation_window_ms!());
+    assert_eq!(config.valwin(), config_constants::min_max_valuation_window_ms!());
 
     destroy(admin_cap);
     return_shared(reg);

@@ -241,7 +241,7 @@ fun pricer_at_reports_the_generation_and_snapshot_timestamps() {
     );
 
     assert_eq!(pricer.expiry_market_id(), fx.expiry_id());
-    assert_eq!(pricer.pyth_ts(), GENERATION_MS);
+    assert_eq!(pricer.py_ts(), GENERATION_MS);
     assert_eq!(pricer.bs_sts(), test_constants::live_source_timestamp_ms());
     assert_eq!(pricer.bs_fts(), test_constants::live_source_timestamp_ms());
     assert_eq!(pricer.bs_vts(), tick_ref::svi_source_timestamp_ms());

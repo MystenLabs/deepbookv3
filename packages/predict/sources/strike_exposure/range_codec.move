@@ -30,11 +30,11 @@ public(package) fun value(strike: Strike): u64 {
     strike.0
 }
 
-public(package) fun is_ninf(strike: Strike): bool {
+public(package) fun isninf(strike: Strike): bool {
     strike.0 == constants::neg_inf!()
 }
 
-public(package) fun is_pinf(strike: Strike): bool {
+public(package) fun ispinf(strike: Strike): bool {
     strike.0 == constants::pos_inf!()
 }
 
@@ -65,7 +65,7 @@ public(package) fun grd_tk(spot: u64, tick_size: u64): u64 {
 
 /// Return whether a positive normalized settlement lies in `(lower, higher]`,
 /// using the same rounded-up boundary as the aggregate settlement prefix.
-public(package) fun in_range(
+public(package) fun in_rng(
     lower_tick: u64,
     higher_tick: u64,
     settlement: u64,

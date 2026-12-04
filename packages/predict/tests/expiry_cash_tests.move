@@ -31,7 +31,7 @@ fun assert_backing_underfunded_aborts() {
 fun pay_authorized_underfunded_aborts() {
     let mut cash = expiry_cash::new();
 
-    let payout = cash.pay_out(CASH_AMOUNT);
+    let payout = cash.p_out(CASH_AMOUNT);
     destroy(payout);
     abort 999
 }
@@ -42,7 +42,7 @@ fun receive_and_pay_authorized_updates_balance() {
     let mut cash = expiry_cash::new();
     cash.receive(coin::mint_for_testing<USDC>(CASH_AMOUNT, ctx).into_balance());
 
-    let payout = cash.pay_out(FEE_AMOUNT);
+    let payout = cash.p_out(FEE_AMOUNT);
 
     assert_eq!(payout.value(), FEE_AMOUNT);
     assert_eq!(cash.balance(), CASH_AMOUNT - FEE_AMOUNT);
@@ -62,7 +62,7 @@ fun free_cash_nets_out_the_impact_escrow_and_floors_at_zero() {
 
     // Pay out past the earmark — 5 cash against a 30 escrow. Free cash floors at
     // zero instead of underflowing the subtraction.
-    let drained = cash.pay_out(FEE_AMOUNT - CASH_BELOW_ESCROW);
+    let drained = cash.p_out(FEE_AMOUNT - CASH_BELOW_ESCROW);
     assert_eq!(cash.balance(), CASH_BELOW_ESCROW);
     assert_eq!(cash.free_cash(), 0);
 
@@ -90,7 +90,7 @@ fun inventory_impact_reserve_isolated_from_free_cash() {
     assert_eq!(cash.free_cash(), CASH_AMOUNT - INVENTORY_IMPACT_CHARGE);
 
     destroy(rebate);
-    let remaining = cash.pay_out(CASH_AMOUNT - INVENTORY_IMPACT_REBATE);
+    let remaining = cash.p_out(CASH_AMOUNT - INVENTORY_IMPACT_REBATE);
     destroy(remaining);
     destroy(cash);
 }
@@ -114,11 +114,11 @@ fun settlement_release_turns_residual_escrow_into_surplus() {
     cash.receive(coin::mint_for_testing<USDC>(INVENTORY_IMPACT_CHARGE, ctx).into_balance());
     cash.add_im(INVENTORY_IMPACT_CHARGE);
 
-    cash.free_imp();
+    cash.fr_imp();
 
     assert_eq!(cash.inventory_impact_reserve(), 0);
     assert_eq!(cash.free_cash(), INVENTORY_IMPACT_CHARGE);
-    let released = cash.free_sur(INVENTORY_IMPACT_CHARGE, 0);
+    let released = cash.fr_sur(INVENTORY_IMPACT_CHARGE, 0);
     assert_eq!(released.value(), INVENTORY_IMPACT_CHARGE);
     destroy(released);
     destroy(cash);

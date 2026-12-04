@@ -120,9 +120,9 @@ fun template_entry_probability_bounds_accept_adjacent_values() {
         &clock,
     );
 
-    let snapshot = config.se_snap();
-    assert_eq!(snapshot.min_prob(), config_constants::default_max_entry_probability!() - 1);
-    assert_eq!(snapshot.max_prob(), config_constants::default_max_entry_probability!());
+    let snapshot = config.se_snp();
+    assert_eq!(snapshot.mn_prb(), config_constants::default_max_entry_probability!() - 1);
+    assert_eq!(snapshot.mx_prb(), config_constants::default_max_entry_probability!());
     destroy(snapshot);
 
     return_shared(config);
@@ -190,8 +190,8 @@ fun narrow_takes_a_band_inside_the_template() {
     let (min, max) = config.narrow(NARROW_MIN_PROBABILITY, NARROW_MAX_PROBABILITY);
     assert_eq!(min, NARROW_MIN_PROBABILITY);
     assert_eq!(max, NARROW_MAX_PROBABILITY);
-    assert_eq!(config.min_prob(), NARROW_MIN_PROBABILITY);
-    assert_eq!(config.max_prob(), NARROW_MAX_PROBABILITY);
+    assert_eq!(config.mn_prb(), NARROW_MIN_PROBABILITY);
+    assert_eq!(config.mx_prb(), NARROW_MAX_PROBABILITY);
     destroy(config);
 }
 
@@ -202,8 +202,8 @@ fun narrow_keeps_the_template_on_each_side_a_request_would_loosen() {
     let (min, max) = low.narrow(LOOSE_MIN_PROBABILITY, NARROW_MAX_PROBABILITY);
     assert_eq!(min, TEMPLATE_MIN_PROBABILITY);
     assert_eq!(max, NARROW_MAX_PROBABILITY);
-    assert_eq!(low.min_prob(), TEMPLATE_MIN_PROBABILITY);
-    assert_eq!(low.max_prob(), NARROW_MAX_PROBABILITY);
+    assert_eq!(low.mn_prb(), TEMPLATE_MIN_PROBABILITY);
+    assert_eq!(low.mx_prb(), NARROW_MAX_PROBABILITY);
     destroy(low);
 
     // A cap above the template's keeps the template cap; the floor still narrows.
@@ -211,8 +211,8 @@ fun narrow_keeps_the_template_on_each_side_a_request_would_loosen() {
     let (min, max) = high.narrow(NARROW_MIN_PROBABILITY, LOOSE_MAX_PROBABILITY);
     assert_eq!(min, NARROW_MIN_PROBABILITY);
     assert_eq!(max, TEMPLATE_MAX_PROBABILITY);
-    assert_eq!(high.min_prob(), NARROW_MIN_PROBABILITY);
-    assert_eq!(high.max_prob(), TEMPLATE_MAX_PROBABILITY);
+    assert_eq!(high.mn_prb(), NARROW_MIN_PROBABILITY);
+    assert_eq!(high.mx_prb(), TEMPLATE_MAX_PROBABILITY);
     destroy(high);
 }
 
@@ -255,8 +255,8 @@ fun narrow_to_a_band_above_the_template_aborts() {
 /// A template band like Mainnet's [15c, 50c].
 fun band_template(): strike_exposure_config::StrikeExposureConfig {
     let mut config = strike_exposure_config::new();
-    config.set_minp(TEMPLATE_MIN_PROBABILITY);
-    config.set_maxp(TEMPLATE_MAX_PROBABILITY);
+    config.st_mnp(TEMPLATE_MIN_PROBABILITY);
+    config.st_mxp(TEMPLATE_MAX_PROBABILITY);
     config
 }
 

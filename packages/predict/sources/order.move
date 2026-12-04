@@ -66,12 +66,12 @@ public(package) fun higher_tick(order: &Order): u64 {
 
 /// Return the immutable quantity encoded in this order.
 public(package) fun quantity(order: &Order): u64 {
-    order.qty_lots() * constants::position_lot_size!()
+    order.q_lots() * constants::position_lot_size!()
 }
 
 /// Construct an order ID from validated strike ticks.
 public(package) fun frm_tk(lower_tick: u64, higher_tick: u64, quantity: u64, sequence: u64): Order {
-    new(lower_tick, higher_tick, lots_of(quantity), sequence)
+    new(lower_tick, higher_tick, lotsof(quantity), sequence)
 }
 
 /// Construct a lower-quantity order with the same range and a new sequence.
@@ -114,18 +114,18 @@ fun dec_tk(id: u256, offset: u8): u64 {
     ((id >> offset) & tick_mask!()) as u64
 }
 
-fun lots_of(quantity: u64): u64 {
+fun lotsof(quantity: u64): u64 {
     ck_qty(quantity);
     quantity / constants::position_lot_size!()
 }
 
 fun ck_ord(order: &Order) {
     assert!(order.id >> ORDER_ID_BITS == 0, EInvalidOrderId);
-    assert!(order.qty_lots() > 0, EInvalidQuantity);
+    assert!(order.q_lots() > 0, EInvalidQuantity);
     ck_shp(order.lower_tick(), order.higher_tick());
 }
 
-fun qty_lots(order: &Order): u64 {
+fun q_lots(order: &Order): u64 {
     ((order.id >> QUANTITY_LOTS_OFFSET) & U32_MASK) as u64
 }
 

@@ -173,11 +173,11 @@ public struct PoolValuation has drop, store {
 
 /// Register PLP metadata and create the pool vault on package publish.
 fun init(witness: PLP, ctx: &mut TxContext) {
-    let (_, metadata_cap) = init_plp(witness, ctx);
+    let (_, metadata_cap) = in_plp(witness, ctx);
     xf_mc(metadata_cap, ctx);
 }
 
-fun init_plp(witness: PLP, ctx: &mut TxContext): (ID, MetadataCap<PLP>) {
+fun in_plp(witness: PLP, ctx: &mut TxContext): (ID, MetadataCap<PLP>) {
     let (initializer, treasury_cap) = coin_registry::new_currency_with_otw(
         witness,
         6,
@@ -331,7 +331,7 @@ public fun snapshot_expiry_pricer(
     ctx: &TxContext,
 ) {
     config.chk_version();
-    config.chk_val();
+    config.ck_val();
     let expiry_market_id = market.id();
     vault.expiry_accounting.ck_exp(expiry_market_id);
 
@@ -396,7 +396,7 @@ public fun seal_valuation_snapshot(
     config: &mut ProtocolConfig,
 ) {
     config.chk_version();
-    config.chk_val();
+    config.ck_val();
     let SnapshotStage {} = stage;
     let frozen_idle_balance = vault.expiry_accounting.idle_balance();
     let frozen_profit_basis_credits = vault.expiry_accounting.profit_basis_credits();
@@ -414,7 +414,7 @@ public fun seal_valuation_snapshot(
     valuation.frozen_pending_protocol_profit = frozen_pending_protocol_profit;
     // The atomic snapshot stage is closed: trading, blocked only inside this PTB,
     // is live again for every later transaction of the resumable valuation stage.
-    config.end_snap();
+    config.en_snp();
 }
 
 /// Fold one snapshotted market's SNAPSHOT-INSTANT NAV into the running total. A
@@ -432,7 +432,7 @@ public fun seal_valuation_snapshot(
 /// not wait for this call, because settlement is never blocked by a flush.
 public fun value_expiry(vault: &mut PoolVault, market: &mut ExpiryMarket, config: &ProtocolConfig) {
     config.chk_version();
-    config.chk_val();
+    config.ck_val();
     let expiry_market_id = market.id();
     vault.expiry_accounting.ck_exp(expiry_market_id);
 
@@ -506,14 +506,14 @@ public fun finish_flush(
 ): u64 {
     config.chk_op(ctx);
     config.chk_version();
-    config.chk_val();
+    config.ck_val();
     // Hard staleness bound: a flush older than the window cannot fill queued LP
     // requests at its now-stale frozen mark. Past the window the operator starts a
     // fresh flush (`start_pool_valuation` discards this one and re-snapshots).
     // Enforced for everyone, including the cap owner (starting carries no deadline;
     // finishing does).
     assert!(
-        clock.timestamp_ms() < vault.valuation.borrow().started_at_ms + config.val_win(),
+        clock.timestamp_ms() < vault.valuation.borrow().started_at_ms + config.valwin(),
         EValuationWindowExpired,
     );
     let valuation = vault.valuation.extract();
@@ -553,17 +553,17 @@ public fun finish_flush(
     // (gross = frozen_idle_balance + active-NAV) alongside `idle_balance_before`, a
     // LIVE pre-drain read for telemetry that is deliberately not a mark input.
     let vault_id = vault.id();
-    let mark = lp_book::new_mark(pool_nav, total_supply);
-    let fees = lp_book::new_fees(
-        config.sup_fee(),
+    let mark = lp_book::nw_mrk(pool_nav, total_supply);
+    let fees = lp_book::nw_fee(
+        config.supfee(),
         config.wd_fee(),
     );
     // The frozen `FeeRates` is the only source for these: the config reads are inlined
     // above so no local survives that the event could report instead of what the drain
     // was handed, and each read is named per leg so a transposition cannot compile into
     // a silently-swapped event.
-    let frozen_supply_fee_rate = fees.sup_rate();
-    let frozen_withdraw_fee_rate = fees.wd_rate();
+    let frozen_supply_fee_rate = fees.sup_r();
+    let frozen_withdraw_fee_rate = fees.wd_r();
     let drain_summary = vault
         .lp
         .drain(
@@ -575,8 +575,8 @@ public fun finish_flush(
             withdraw_request_cutoff,
             supply_budget,
             withdraw_budget,
-            config.req_att(),
-            config.max_pool(),
+            config.rq_att(),
+            config.mx_pol(),
             ctx,
         );
     let total_supply_after = vault.lp.total_supply();
@@ -655,7 +655,7 @@ public fun sponsor_fee_incentives(
         EBelowMinFeeIncentiveSponsorship,
     );
     vault.fee_incentive_reserve.join(payment.into_balance());
-    vault_events::inc_add(
+    vault_events::ic_add(
         vault.id(),
         ctx.sender(),
         amount,
@@ -761,8 +761,8 @@ public fun add_usdc_to_plp(
         cash_after.div_ceil(constants::contribution_price_ceiling_factor!()) <= total_supply,
         EContributionExceedsPriceCeiling,
     );
-    vault.expiry_accounting.idle_in(payment.into_balance());
-    vault_events::usdc_in(vault.id(), ctx.sender(), amount);
+    vault.expiry_accounting.idl_in(payment.into_balance());
+    vault_events::usdcin(vault.id(), ctx.sender(), amount);
 }
 
 /// Bootstrap the pool exactly once: permanently lock `payment` USDC of minimum
@@ -782,7 +782,7 @@ public fun lock_capital(
     assert!(vault.lp.total_supply() == 0, EAlreadyBootstrapped);
     let amount = payment.value();
     assert!(amount >= constants::min_bootstrap_liquidity!(), EBelowMinBootstrapLiquidity);
-    vault.expiry_accounting.idle_in(payment.into_balance());
+    vault.expiry_accounting.idl_in(payment.into_balance());
     vault.lp.mnt_lk(amount);
     vault_events::cp_lck(vault.id(), amount);
 }
@@ -819,7 +819,7 @@ public fun request_supply(
     let account_id = account.account_id();
     let recipient = account.receive_address();
     let index = vault.lp.request_supply(payment, account_id, recipient, min_plp_out);
-    vault_events::sup_req(
+    vault_events::sp_req(
         vault_id,
         account_id,
         recipient,
@@ -901,7 +901,7 @@ public fun cancel_supply_request(
     let recipient = account.receive_address();
     let (account_id, amount, refund) = vault.lp.cancel_supply_request(recipient, index);
     account.deposit<USDC>(refund.into_coin(ctx));
-    vault_events::req_cxl(
+    vault_events::rq_cxl(
         vault_id,
         account_id,
         recipient,
@@ -939,7 +939,7 @@ public fun cancel_withdraw_request(
     let recipient = account.receive_address();
     let (account_id, amount, refund) = vault.lp.cancel_withdraw_request(recipient, index);
     account.deposit<PLP>(refund.into_coin(ctx));
-    vault_events::req_cxl(
+    vault_events::rq_cxl(
         vault_id,
         account_id,
         recipient,
@@ -962,7 +962,7 @@ public(package) fun nw_prf(): PoolValuationProof {
 /// snapshotting its fee-incentive lifetime cap from `fee_incentive_lifetime_cap_rate`.
 /// No cash moves: the market is not mintable until `rebalance_expiry_cash` funds
 /// it. Called by `registry::create_and_share_expiry_market`.
-public(package) fun reg_exp(
+public(package) fun rg_exp(
     vault: &mut PoolVault,
     expiry_market_id: ID,
     expiry_ms: u64,
@@ -982,14 +982,14 @@ public(package) fun reg_exp(
     };
     let fee_incentive_lifetime_cap = vault
         .expiry_accounting
-        .reg_exp(
+        .rg_exp(
             expiry_market_id,
             expiry_ms,
             max_expiry_allocation,
             initial_expiry_cash,
             fee_incentive_lifetime_cap_rate,
         );
-    vault_events::cap_snap(
+    vault_events::cp_snp(
         vault.id(),
         expiry_market_id,
         fee_incentive_lifetime_cap,
@@ -1089,7 +1089,7 @@ fun top_up_live(
     let top_up = requested_top_up.min(vault.expiry_accounting.idle_balance()).min(funding_room);
     if (top_up == 0) return;
 
-    let cash = vault.expiry_accounting.send_exp(expiry_market_id, top_up);
+    let cash = vault.expiry_accounting.snd_ex(expiry_market_id, top_up);
     market.recv_c(cash);
     vault_events::rebald(
         vault.id(),
@@ -1108,11 +1108,11 @@ fun sw_liv(
     cash_balance: u64,
     target_cash: u64,
 ) {
-    let returned_cash = market.rel_cash(cash_balance - target_cash);
+    let returned_cash = market.rel_c(cash_balance - target_cash);
     let returned_cash_amount = vault.expiry_accounting.exp_in(returned_cash, expiry_market_id);
     // Surplus just returned to idle — realize any protocol cut a prior settled
     // sweep could not cover because idle was deployed in other active markets.
-    let realized_profit = vault.expiry_accounting.pend_out();
+    let realized_profit = vault.expiry_accounting.pnd_o();
     let protocol_profit_realized = realized_profit.value();
     vault.protocol_reserve_balance.join(realized_profit);
     vault_events::rebald(
@@ -1150,7 +1150,7 @@ fun sy_inc(
 
     let incentives = vault.fee_incentive_reserve.split(allocation);
     market.inc_in(incentives);
-    vault_events::inc_out(
+    vault_events::ic_out(
         vault.id(),
         expiry_market_id,
         allocation,
@@ -1201,8 +1201,8 @@ fun sw_dn(vault: &mut PoolVault, market: &mut ExpiryMarket, config: &ProtocolCon
             returned_cash_amount,
         );
         let sent_to_expiry = vault.expiry_accounting.snt_c(expiry_market_id);
-        let received_from_expiry = vault.expiry_accounting.received(expiry_market_id);
-        vault_events::exp_pnl(
+        let received_from_expiry = vault.expiry_accounting.rcvd(expiry_market_id);
+        vault_events::ex_pnl(
             vault.id(),
             expiry_market_id,
             market.propbook_underlying_id(),
@@ -1233,12 +1233,12 @@ fun sw_dn(vault: &mut PoolVault, market: &mut ExpiryMarket, config: &ProtocolCon
         );
     };
     vault.materialize(config, expiry_market_id);
-    let returned_incentives = market.free_inc();
+    let returned_incentives = market.fr_inc();
     let returned_incentive_amount = returned_incentives.value();
     vault.fee_incentive_reserve.join(returned_incentives);
 
     if (returned_incentive_amount > 0) {
-        vault_events::inc_back(
+        vault_events::ic_bck(
             vault.id(),
             expiry_market_id,
             returned_incentive_amount,
@@ -1258,7 +1258,7 @@ fun materialize(vault: &mut PoolVault, config: &ProtocolConfig, expiry_market_id
     };
     let protocol_profit = math::mul_down(profit, config.rsv_sh());
     let lp_profit = profit - protocol_profit;
-    let realized = vault.expiry_accounting.prof_out(protocol_profit);
+    let realized = vault.expiry_accounting.prf_o(protocol_profit);
     vault.protocol_reserve_balance.join(realized);
     vault_events::profit(
         vault.id(),
@@ -1302,8 +1302,8 @@ fun st_val(
             started_at_ms: clock.timestamp_ms(),
             supply_budget,
             withdraw_budget,
-            supply_request_cutoff: vault.lp.next_sup(),
-            withdraw_request_cutoff: vault.lp.next_wd(),
+            supply_request_cutoff: vault.lp.nx_sup(),
+            withdraw_request_cutoff: vault.lp.nx_wd(),
             frozen_idle_balance: 0,
             frozen_profit_basis_credits: 0,
             frozen_profit_basis_debits: 0,
@@ -1356,7 +1356,7 @@ fun ck_vld(expected: &vector<ID>, valued: &vector<ID>) {
 #[test_only]
 /// Register PLP in tests.
 public fun init_for_testing(ctx: &mut TxContext): ID {
-    let (vault_id, metadata_cap) = init_plp(PLP {}, ctx);
+    let (vault_id, metadata_cap) = in_plp(PLP {}, ctx);
     xf_mc(metadata_cap, ctx);
     vault_id
 }

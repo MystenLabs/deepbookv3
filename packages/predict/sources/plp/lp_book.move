@@ -143,12 +143,12 @@ public(package) fun withdraw_requests_pending<LP>(book: &LpBook<LP>): u64 {
 /// Next index the supply queue will assign. Sampled at a flush's snapshot instant
 /// as the drain's eligibility cutoff: only requests indexed strictly below it may
 /// fill at that flush's mark.
-public(package) fun next_sup<LP>(book: &LpBook<LP>): u64 {
+public(package) fun nx_sup<LP>(book: &LpBook<LP>): u64 {
     book.supply_queue.next_index
 }
 
-/// Withdraw-queue counterpart of `next_sup`.
-public(package) fun next_wd<LP>(book: &LpBook<LP>): u64 {
+/// Withdraw-queue counterpart of `nx_sup`.
+public(package) fun nx_wd<LP>(book: &LpBook<LP>): u64 {
     book.withdraw_queue.next_index
 }
 
@@ -160,7 +160,7 @@ public(package) fun request_supply<LP>(
     min_plp_out: u64,
 ): u64 {
     assert!(payment.value() >= constants::min_supply_request!(), EBelowMinSupplyRequest);
-    book.supply_queue.enqueue(account_id, recipient, payment.into_balance(), min_plp_out)
+    book.supply_queue.enq(account_id, recipient, payment.into_balance(), min_plp_out)
 }
 
 public(package) fun request_withdraw<LP>(
@@ -171,7 +171,7 @@ public(package) fun request_withdraw<LP>(
     min_usdc_out: u64,
 ): u64 {
     assert!(lp.value() >= constants::min_withdraw_request!(), EBelowMinWithdrawRequest);
-    book.withdraw_queue.enqueue(account_id, recipient, lp.into_balance(), min_usdc_out)
+    book.withdraw_queue.enq(account_id, recipient, lp.into_balance(), min_usdc_out)
 }
 
 public(package) fun cancel_supply_request<LP>(
@@ -192,7 +192,7 @@ public(package) fun cancel_withdraw_request<LP>(
     (request.account_id, request.amount, refund)
 }
 
-public(package) fun new_mark(pool_value: u64, total_supply: u64): FlushMark {
+public(package) fun nw_mrk(pool_value: u64, total_supply: u64): FlushMark {
     FlushMark {
         pool_value,
         total_supply,
@@ -203,7 +203,7 @@ public(package) fun new_mark(pool_value: u64, total_supply: u64): FlushMark {
 /// Freeze the flush's fee rates, supply leg first. Built from the two named config
 /// getters at the one call site, so a transposition is visible there; a swap is also
 /// caught by `flush_freezes_both_configured_fee_rates`.
-public(package) fun new_fees(supply: u64, withdraw: u64): FeeRates {
+public(package) fun nw_fee(supply: u64, withdraw: u64): FeeRates {
     FeeRates { supply, withdraw }
 }
 
@@ -211,12 +211,12 @@ public(package) fun new_fees(supply: u64, withdraw: u64): FeeRates {
 /// re-read from config so the flush event reports what the drain was actually
 /// handed: a wrong rate is otherwise invisible to every observer, since the withdraw
 /// leg cannot be driven behaviourally from a Move test.
-public(package) fun sup_rate(fees: &FeeRates): u64 {
+public(package) fun sup_r(fees: &FeeRates): u64 {
     fees.supply
 }
 
 /// The withdraw-leg rate this flush froze; same reasoning as `supply_fee_rate`.
-public(package) fun wd_rate(fees: &FeeRates): u64 {
+public(package) fun wd_r(fees: &FeeRates): u64 {
     fees.withdraw
 }
 
@@ -283,7 +283,7 @@ public(package) fun drain<LP>(
         max_limit_misses,
         max_pool_value,
     );
-    let (withdrawals_filled, withdrawals_processed) = drain_wd(
+    let (withdrawals_filled, withdrawals_processed) = dr_wd(
         book,
         ledger,
         &mark,
@@ -361,7 +361,7 @@ fun dr_sup<LP>(
                     );
                 } else {
                     book.supply_queue.nt_mis();
-                    lim_miss(
+                    lm_mis(
                         pool_vault_id,
                         &request,
                         true,
@@ -421,11 +421,11 @@ fun dr_sup<LP>(
                     let (_, escrowed) = book.supply_queue.pop_front();
                     escrowed
                 };
-                ledger.idle_in(escrowed);
+                ledger.idl_in(escrowed);
                 pool_value = pool_value + fill_amount;
                 let shares_minted = book.treasury_cap.mint_balance(fill_shares);
                 balance::send_funds(shares_minted, request.recipient);
-                vault_events::sup_done(
+                vault_events::sp_dn(
                     pool_vault_id,
                     request.account_id,
                     request.recipient,
@@ -445,7 +445,7 @@ fun dr_sup<LP>(
     (filled, processed)
 }
 
-fun drain_wd<LP>(
+fun dr_wd<LP>(
     book: &mut LpBook<LP>,
     ledger: &mut Ledger,
     mark: &FlushMark,
@@ -492,7 +492,7 @@ fun drain_wd<LP>(
                     );
                 } else {
                     book.withdraw_queue.nt_mis();
-                    lim_miss(
+                    lm_mis(
                         pool_vault_id,
                         &request,
                         false,
@@ -561,7 +561,7 @@ fun drain_wd<LP>(
                 let payout_cash = ledger.tk_idl(payout);
                 book.treasury_cap.burn(escrowed_lp.into_coin(ctx));
                 balance::send_funds(payout_cash, request.recipient);
-                vault_events::wd_done(
+                vault_events::wd_dn(
                     pool_vault_id,
                     request.account_id,
                     request.recipient,
@@ -598,7 +598,7 @@ fun rf_sup(
     requests_pending_after: u64,
 ) {
     balance::send_funds(escrowed, request.recipient);
-    vault_events::req_cxl(
+    vault_events::rq_cxl(
         pool_vault_id,
         request.account_id,
         request.recipient,
@@ -618,7 +618,7 @@ fun rf_wd<LP>(
     requests_pending_after: u64,
 ) {
     balance::send_funds(escrowed_lp, request.recipient);
-    vault_events::req_cxl(
+    vault_events::rq_cxl(
         pool_vault_id,
         request.account_id,
         request.recipient,
@@ -630,7 +630,7 @@ fun rf_wd<LP>(
     );
 }
 
-fun lim_miss(
+fun lm_mis(
     pool_vault_id: ID,
     request: &RequestEntry,
     is_supply: bool,
@@ -638,7 +638,7 @@ fun lim_miss(
     missed_flushes: u64,
     max_limit_misses: u64,
 ) {
-    vault_events::lim_miss(
+    vault_events::lm_mis(
         pool_vault_id,
         request.account_id,
         request.recipient,
@@ -669,7 +669,7 @@ fun is_empty<T>(queue: &RequestQueue<T>): bool {
     queue.pending == 0
 }
 
-fun enqueue<T>(
+fun enq<T>(
     queue: &mut RequestQueue<T>,
     account_id: ID,
     recipient: address,
@@ -740,7 +740,7 @@ fun nt_mis<T>(queue: &mut RequestQueue<T>) {
 }
 
 fun remove<T>(queue: &mut RequestQueue<T>, index: u64): (RequestEntry, Balance<T>) {
-    let page_id = page_of(index);
+    let page_id = pg_of(index);
     assert!(queue.pages.contains(page_id), ERequestNotFound);
     let (request, page_empty) = {
         let page = queue.pages.borrow_mut(page_id);
@@ -761,7 +761,7 @@ fun rm_for<T>(
     index: u64,
     recipient: address,
 ): (RequestEntry, Balance<T>) {
-    let page_id = page_of(index);
+    let page_id = pg_of(index);
     assert!(queue.pages.contains(page_id), ERequestNotFound);
     let page = &queue.pages[page_id];
     let offset = ent_of(&page.entries, index);
@@ -770,9 +770,9 @@ fun rm_for<T>(
 }
 
 fun ens_pg<T>(queue: &mut RequestQueue<T>, index: u64): u64 {
-    let next_page_id = page_of(index);
+    let next_page_id = pg_of(index);
     if (queue.tail_page_id.is_none()) {
-        queue.pages.add(next_page_id, new_page(option::none(), option::none()));
+        queue.pages.add(next_page_id, nw_pg(option::none(), option::none()));
         queue.head_page_id = option::some(next_page_id);
         queue.tail_page_id = option::some(next_page_id);
         return next_page_id
@@ -784,12 +784,12 @@ fun ens_pg<T>(queue: &mut RequestQueue<T>, index: u64): u64 {
     };
 
     queue.pages.borrow_mut(tail_page_id).next = option::some(next_page_id);
-    queue.pages.add(next_page_id, new_page(option::some(tail_page_id), option::none()));
+    queue.pages.add(next_page_id, nw_pg(option::some(tail_page_id), option::none()));
     queue.tail_page_id = option::some(next_page_id);
     next_page_id
 }
 
-fun new_page(prev: Option<u64>, next: Option<u64>): RequestPage {
+fun nw_pg(prev: Option<u64>, next: Option<u64>): RequestPage {
     RequestPage { prev, next, entries: vector[] }
 }
 
@@ -812,7 +812,7 @@ fun unl_pg<T>(queue: &mut RequestQueue<T>, page_id: u64) {
     };
 }
 
-fun page_of(index: u64): u64 {
+fun pg_of(index: u64): u64 {
     index / PAGE_CAPACITY
 }
 

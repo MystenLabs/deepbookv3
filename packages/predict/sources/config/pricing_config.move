@@ -30,11 +30,11 @@ public struct PricingConfig has store {
 
 // === Public-Package Functions ===
 
-public(package) fun pyth_fwd(config: &PricingConfig): bool {
+public(package) fun py_fwd(config: &PricingConfig): bool {
     config.use_pyth_spot_for_forward
 }
 
-public(package) fun pyth_age(config: &PricingConfig): u64 {
+public(package) fun py_age(config: &PricingConfig): u64 {
     config.pyth_spot_freshness_ms
 }
 
@@ -42,7 +42,7 @@ public(package) fun bs_age(config: &PricingConfig): u64 {
     config.block_scholes_price_freshness_ms
 }
 
-public(package) fun svi_age(config: &PricingConfig): u64 {
+public(package) fun sv_age(config: &PricingConfig): u64 {
     config.block_scholes_svi_freshness_ms
 }
 
@@ -70,6 +70,6 @@ public(package) fun set_block_scholes_price_freshness_ms(config: &mut PricingCon
 }
 
 public(package) fun set_block_scholes_svi_freshness_ms(config: &mut PricingConfig, value: u64) {
-    config_constants::chk_svi(value);
+    config_constants::ck_svi(value);
     config.block_scholes_svi_freshness_ms = value;
 }

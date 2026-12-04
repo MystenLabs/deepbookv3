@@ -196,7 +196,7 @@ public(package) fun next_deploy(
 
     let now_ms = clock.timestamp_ms();
     let period_ms = periods[cadence_index];
-    let watermark_candidate = underlying.mark_at(cadence_index) + period_ms;
+    let watermark_candidate = underlying.mrk_at(cadence_index) + period_ms;
     let next_future_candidate = ((now_ms / period_ms) + 1) * period_ms;
     let mut expiry = watermark_candidate.max(next_future_candidate);
     let window_end = now_ms + cadence.window_size * period_ms;
@@ -247,7 +247,7 @@ public(package) fun cd_per(periods: &vector<u64>, cadence_id: u8): u64 {
 
 /// The cadence table every registry starts with: the six built-in cadences'
 /// periods, indexed by their built-in IDs.
-public(package) fun base_per(): vector<u64> {
+public(package) fun bs_per(): vector<u64> {
     vector[
         constants::one_minute_ms!(),
         constants::five_minutes_ms!(),
@@ -292,8 +292,8 @@ public(package) fun register_underlying(manager: &mut MarketManager, propbook_un
         .add(
             propbook_underlying_id,
             UnderlyingMarketConfig {
-                cadences: vector::tabulate!(base_per().length(), |_| cd_off()),
-                last_deployed_expiries: vector::tabulate!(base_per().length(), |_| 0),
+                cadences: vector::tabulate!(bs_per().length(), |_| cd_off()),
+                last_deployed_expiries: vector::tabulate!(bs_per().length(), |_| 0),
             },
         );
 }
@@ -321,10 +321,10 @@ public(package) fun set_template_cadence_config(
     chk_cadence(&config);
     let cadence_index = cd_idx(periods, cadence_id);
     let underlying = manager.und_mt(propbook_underlying_id);
-    let old_sum = underlying.win_sum();
-    underlying.pad_rows(cadence_index + 1);
+    let old_sum = underlying.winsum();
+    underlying.pd_rws(cadence_index + 1);
     *&mut underlying.cadences[cadence_index] = config;
-    assert!(wsm_ok(old_sum, underlying.win_sum()), ECadenceWindowBudgetExceeded);
+    assert!(wsm_ok(old_sum, underlying.winsum()), ECadenceWindowBudgetExceeded);
 }
 
 public(package) fun note_expiry(
@@ -339,7 +339,7 @@ public(package) fun note_expiry(
     // Preserve grid alignment and monotonic cadence watermarks at persistence.
     assert!(expiry % periods[cadence_index] == 0, EInvalidDeploymentExpiry);
     assert!(
-        expiry > manager.und_cf(propbook_underlying_id).mark_at(cadence_index),
+        expiry > manager.und_cf(propbook_underlying_id).mrk_at(cadence_index),
         EInvalidDeploymentExpiry,
     );
 
@@ -347,7 +347,7 @@ public(package) fun note_expiry(
     assert!(!manager.market_ids.contains(key), EMarketAlreadyCreated);
     manager.market_ids.add(key, expiry_market_id);
     let underlying = manager.und_mt(propbook_underlying_id);
-    underlying.pad_rows(cadence_index + 1);
+    underlying.pd_rws(cadence_index + 1);
     *&mut underlying.last_deployed_expiries[cadence_index] = expiry;
 }
 
@@ -393,13 +393,13 @@ fun cad_at(underlying: &UnderlyingMarketConfig, cadence_index: u64): CadenceConf
     else cd_off()
 }
 
-fun mark_at(underlying: &UnderlyingMarketConfig, cadence_index: u64): u64 {
+fun mrk_at(underlying: &UnderlyingMarketConfig, cadence_index: u64): u64 {
     if (cadence_index < underlying.last_deployed_expiries.length()) {
         underlying.last_deployed_expiries[cadence_index]
     } else 0
 }
 
-fun win_sum(underlying: &UnderlyingMarketConfig): u64 {
+fun winsum(underlying: &UnderlyingMarketConfig): u64 {
     let mut sum = 0;
     underlying.cadences.do_ref!(|cadence| sum = sum + cadence.window_size);
     sum
@@ -407,7 +407,7 @@ fun win_sum(underlying: &UnderlyingMarketConfig): u64 {
 
 /// Extend an underlying's rows to `count` cadences, new rows disabled with a zero
 /// watermark.
-fun pad_rows(underlying: &mut UnderlyingMarketConfig, count: u64) {
+fun pd_rws(underlying: &mut UnderlyingMarketConfig, count: u64) {
     while (underlying.cadences.length() < count) underlying.cadences.push_back(cd_off());
     while (underlying.last_deployed_expiries.length() < count) {
         underlying.last_deployed_expiries.push_back(0)
@@ -442,7 +442,7 @@ fun chk_cadence(config: &CadenceConfig) {
     config_constants::ck_tks(admission_tick_size);
     assert!(admission_tick_size >= tick_size, EInvalidCadenceConfig);
     assert!(admission_tick_size % tick_size == 0, EInvalidCadenceConfig);
-    config_constants::chk_cad(window_size);
+    config_constants::ck_cad(window_size);
     assert!(initial_expiry_cash <= max_expiry_allocation, EInvalidCadenceConfig);
 }
 

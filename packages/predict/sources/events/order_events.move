@@ -148,14 +148,14 @@ public(package) fun minted(
         builder_code_id,
         referrer_account_id,
         onchain_timestamp_ms,
-        pyth_spot_source_timestamp_ms: pricer.pyth_ts(),
+        pyth_spot_source_timestamp_ms: pricer.py_ts(),
         block_scholes_spot_source_timestamp_ms: pricer.bs_sts(),
         block_scholes_forward_source_timestamp_ms: pricer.bs_fts(),
         block_scholes_svi_source_timestamp_ms: pricer.bs_vts(),
     });
 }
 
-public(package) fun redeemed(
+public(package) fun rdmd(
     expiry_market_id: ID,
     account_id: ID,
     owner: address,
@@ -188,7 +188,7 @@ public(package) fun redeemed(
         inventory_impact_rebate,
         builder_code_id,
         onchain_timestamp_ms,
-        pyth_spot_source_timestamp_ms: pricer.pyth_ts(),
+        pyth_spot_source_timestamp_ms: pricer.py_ts(),
         block_scholes_spot_source_timestamp_ms: pricer.bs_sts(),
         block_scholes_forward_source_timestamp_ms: pricer.bs_fts(),
         block_scholes_svi_source_timestamp_ms: pricer.bs_vts(),

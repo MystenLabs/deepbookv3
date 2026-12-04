@@ -115,7 +115,7 @@ public struct ProtocolConfig has key {
     /// market's snapshot state is captured, never recorded per trade (see `plp`).
     valuation_in_progress: bool,
     /// True ONLY while the atomic snapshot stage is open — set by `op_snp`
-    /// at `start_pool_valuation` and cleared by `end_snap` at
+    /// at `start_pool_valuation` and cleared by `en_snp` at
     /// `seal_valuation_snapshot`. Both live in one PTB (the `SnapshotStage` hot
     /// potato forces it), so this can never be observed across transactions: it
     /// blocks only a trade the keeper composes INTO its own snapshot PTB, where a
@@ -268,7 +268,7 @@ public fun is_flush_operator(config: &ProtocolConfig, operator: address): bool {
 
 /// Whether the witness type `W` may drive Predict's order-flow primitives
 /// (admission, commit, and fill). For SDK, keeper, and devInspect reads and the
-/// companion's setup checks; the primitives gate through `chk_flow`.
+/// companion's setup checks; the primitives gate through `ck_flw`.
 public fun is_order_flow<W: drop>(config: &ProtocolConfig): bool {
     config.id.exists_(OrderFlowKey<W>())
 }
@@ -288,7 +288,7 @@ public fun set_template_base_fee(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_base(fee);
+    config.strike_exposure_template_config.st_bas(fee);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -322,7 +322,7 @@ public fun set_template_min_fee(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_mfee(fee);
+    config.strike_exposure_template_config.st_mfe(fee);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -337,7 +337,7 @@ public fun set_template_expiry_fee_window_ms(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_win(value);
+    config.strike_exposure_template_config.st_win(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -352,7 +352,7 @@ public fun set_template_expiry_fee_max_multiplier(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_mult(value);
+    config.strike_exposure_template_config.st_mul(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -398,7 +398,7 @@ public fun set_template_min_entry_probability(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_minp(value);
+    config.strike_exposure_template_config.st_mnp(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -413,7 +413,7 @@ public fun set_template_max_entry_probability(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_maxp(value);
+    config.strike_exposure_template_config.st_mxp(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -496,7 +496,7 @@ public fun set_lp_request_limit_flush_attempts(
     // The flush reads this value mid-PTB; refuse to move it under a valuation in
     // flight, as the other setters a flush reads from do.
     config.chk_no_val();
-    config_constants::chk_att(attempts);
+    config_constants::ck_att(attempts);
     config.lp_request_limit_flush_attempts = attempts;
 }
 
@@ -532,7 +532,7 @@ public fun set_max_lp_pool_value(
     config.chk_version();
     // The flush reads this mid-PTB, like the attempt count.
     config.chk_no_val();
-    config_constants::chk_pool(max_pool_value);
+    config_constants::ck_pol(max_pool_value);
     config.max_lp_pool_value = max_pool_value;
 }
 
@@ -672,7 +672,7 @@ public fun set_order_flow<W: drop>(
     } else if (!enabled && listed) {
         let _: bool = config.id.remove(key);
     };
-    config_events::flow_upd(
+    config_events::fl_upd(
         type_name::with_defining_ids<W>(),
         enabled,
         clock.timestamp_ms(),
@@ -699,7 +699,7 @@ public fun set_protocol_reserve_profit_share(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config_constants::chk_rsv(protocol_reserve_profit_share);
+    config_constants::ck_rsv(protocol_reserve_profit_share);
     config.protocol_reserve_profit_share = protocol_reserve_profit_share;
 }
 
@@ -707,7 +707,7 @@ public fun set_protocol_reserve_profit_share(
 /// applies to subsequent mints without changing their all-in account withdrawal.
 public fun set_referral_fee_rate(config: &mut ProtocolConfig, _admin_cap: &AdminCap, rate: u64) {
     config.chk_version();
-    config_constants::chk_ref(rate);
+    config_constants::ck_ref(rate);
     config.referral_fee_rate = rate;
 }
 
@@ -737,9 +737,9 @@ public fun set_fee_incentive_subsidy_rate(
     clock: &Clock,
 ) {
     config.chk_version();
-    config_constants::chk_sub(rate);
-    config.set_u64(FeeIncentiveSubsidyRateKey(), rate);
-    config_events::sub_upd(rate, clock.timestamp_ms());
+    config_constants::ck_sub(rate);
+    config.st_u64(FeeIncentiveSubsidyRateKey(), rate);
+    config_events::sb_upd(rate, clock.timestamp_ms());
 }
 
 /// Set the builder fee cap: the most a trade's builder fee can charge per
@@ -758,8 +758,8 @@ public fun set_builder_fee_cap(
     clock: &Clock,
 ) {
     config.chk_version();
-    config_constants::chk_bcap(cap);
-    config.set_u64(BuilderFeeCapKey(), cap);
+    config_constants::ck_bcp(cap);
+    config.st_u64(BuilderFeeCapKey(), cap);
     config_events::bc_upd(cap, clock.timestamp_ms());
 }
 
@@ -784,8 +784,8 @@ public fun set_fee_incentive_live_target_rate(
     clock: &Clock,
 ) {
     config.chk_version();
-    config_constants::chk_live(rate);
-    config.set_u64(FeeIncentiveLiveTargetRateKey(), rate);
+    config_constants::ck_liv(rate);
+    config.st_u64(FeeIncentiveLiveTargetRateKey(), rate);
     config.rt_upd(clock);
 }
 
@@ -804,8 +804,8 @@ public fun set_template_fee_incentive_lifetime_cap_rate(
     clock: &Clock,
 ) {
     config.chk_version();
-    config_constants::chk_life(rate);
-    config.set_u64(FeeIncentiveLifetimeCapRateKey(), rate);
+    config_constants::ck_lif(rate);
+    config.st_u64(FeeIncentiveLifetimeCapRateKey(), rate);
     config.rt_upd(clock);
 }
 
@@ -820,9 +820,9 @@ public fun set_plp_supply_fee_rate(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config_constants::chk_sup(rate);
+    config_constants::ck_sup(rate);
     config.plp_supply_fee_rate = rate;
-    config_events::fee_upd(
+    config_events::fe_upd(
         config.plp_supply_fee_rate,
         config.plp_withdraw_fee_rate,
         clock.timestamp_ms(),
@@ -841,7 +841,7 @@ public fun set_plp_withdraw_fee_rate(
     config.chk_no_val();
     config_constants::ck_wdf(rate);
     config.plp_withdraw_fee_rate = rate;
-    config_events::fee_upd(
+    config_events::fe_upd(
         config.plp_supply_fee_rate,
         config.plp_withdraw_fee_rate,
         clock.timestamp_ms(),
@@ -854,7 +854,7 @@ public(package) fun pr_cfg(config: &ProtocolConfig): &PricingConfig {
     &config.pricing_config
 }
 
-public(package) fun sup_fee(config: &ProtocolConfig): u64 {
+public(package) fun supfee(config: &ProtocolConfig): u64 {
     config.plp_supply_fee_rate
 }
 
@@ -866,15 +866,15 @@ public(package) fun rsv_sh(config: &ProtocolConfig): u64 {
     config.protocol_reserve_profit_share
 }
 
-public(package) fun req_att(config: &ProtocolConfig): u64 {
+public(package) fun rq_att(config: &ProtocolConfig): u64 {
     config.lp_request_limit_flush_attempts
 }
 
-public(package) fun max_pool(config: &ProtocolConfig): u64 {
+public(package) fun mx_pol(config: &ProtocolConfig): u64 {
     config.max_lp_pool_value
 }
 
-public(package) fun val_win(config: &ProtocolConfig): u64 {
+public(package) fun valwin(config: &ProtocolConfig): u64 {
     config.max_valuation_window_ms
 }
 
@@ -890,11 +890,11 @@ public(package) fun is_cur(config: &ProtocolConfig, stamp_seq: u64): bool {
     config.valuation_in_progress && config.flush_seq == stamp_seq
 }
 
-public(package) fun se_tmpl(config: &ProtocolConfig): &StrikeExposureConfig {
+public(package) fun se_tpl(config: &ProtocolConfig): &StrikeExposureConfig {
     &config.strike_exposure_template_config
 }
 
-public(package) fun se_snap(config: &ProtocolConfig): StrikeExposureConfig {
+public(package) fun se_snp(config: &ProtocolConfig): StrikeExposureConfig {
     strike_exposure_config::snapshot(&config.strike_exposure_template_config)
 }
 
@@ -914,7 +914,7 @@ public(package) fun bnd_ml(id: &UID, price: u64): u64 {
 
 /// Copy the fee-band template onto a new market's `id`. A market keeps its
 /// copy for life, so a template change applies only to markets created after it.
-public(package) fun bands_to(config: &ProtocolConfig, id: &mut UID) {
+public(package) fun bnd_to(config: &ProtocolConfig, id: &mut UID) {
     if (config.id.exists_(FeeBandsKey())) {
         let bands: vector<u64> = *config.id.borrow(FeeBandsKey());
         id.add(FeeBandsKey(), bands);
@@ -933,7 +933,7 @@ public(package) fun chk_op(config: &ProtocolConfig, ctx: &TxContext) {
 }
 
 /// Abort unless the witness type `W` is allowlisted for the order-flow primitives.
-public(package) fun chk_flow<W: drop>(config: &ProtocolConfig) {
+public(package) fun ck_flw<W: drop>(config: &ProtocolConfig) {
     assert!(config.is_order_flow<W>(), EOrderFlowNotAllowed);
 }
 
@@ -951,7 +951,7 @@ public(package) fun ck_cov(config: &ProtocolConfig) {
 /// retires every package version whose fill ignores the builder fee a receipt
 /// records. Builder admission waits for it, so no older resolver that still
 /// shares the queue can fill a builder order at the legacy fee.
-public(package) fun chk_cut(config: &ProtocolConfig) {
+public(package) fun ck_cut(config: &ProtocolConfig) {
     assert!(
         config.version_watermark >= constants::builder_fee_version!(),
         EBuilderFeeCutoverNotReached,
@@ -1001,7 +1001,7 @@ public(package) fun assert_trade_window_open(
 }
 
 /// Abort unless a valuation lock is currently active.
-public(package) fun chk_val(config: &ProtocolConfig) {
+public(package) fun ck_val(config: &ProtocolConfig) {
     assert!(config.valuation_in_progress, EValuationNotInProgress);
 }
 
@@ -1049,7 +1049,7 @@ public(package) fun begin_val(config: &mut ProtocolConfig) {
 /// End a full-pool valuation (completion and abort both land here). Stamps naming
 /// this flush go stale the moment the flag drops.
 public(package) fun end_val(config: &mut ProtocolConfig) {
-    config.chk_val();
+    config.ck_val();
     config.valuation_in_progress = false;
 }
 
@@ -1061,7 +1061,7 @@ public(package) fun op_snp(config: &mut ProtocolConfig) {
 
 /// Close the atomic snapshot stage — set at `seal_valuation_snapshot`, in the
 /// same PTB, so trading is live again the instant the snapshot is sealed.
-public(package) fun end_snap(config: &mut ProtocolConfig) {
+public(package) fun en_snp(config: &mut ProtocolConfig) {
     config.snapshot_in_progress = false;
 }
 
@@ -1096,7 +1096,7 @@ fun u64_or<K: copy + drop + store>(config: &ProtocolConfig, key: K, default: u64
     *config.id.borrow(key)
 }
 
-fun set_u64<K: copy + drop + store>(config: &mut ProtocolConfig, key: K, value: u64) {
+fun st_u64<K: copy + drop + store>(config: &mut ProtocolConfig, key: K, value: u64) {
     if (config.id.exists_(key)) {
         *config.id.borrow_mut(key) = value;
     } else {

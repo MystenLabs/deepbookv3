@@ -5,7 +5,7 @@
 ///
 /// The packed-id expectations are derived INDEPENDENTLY from the documented u256
 /// layout (order.move module doc), not from the contract's pack expression:
-///   [100,132) qty_lots (32b)  [70,100) lower_tick (30b)
+///   [100,132) q_lots (32b)  [70,100) lower_tick (30b)
 ///   [ 40, 70) higher_tick   (30b)  [  0, 40) sequence  (40b)
 /// The exact-id assertions catch field overlap/offset/truncation bugs; the public
 /// getter assertions verify contract fields; the abort tests cover all five guards.

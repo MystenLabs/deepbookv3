@@ -59,7 +59,7 @@ public(package) fun receive(cash: &mut ExpiryCash, funds: Balance<USDC>) {
 }
 
 /// Release caller-approved surplus while preserving payout and escrow backing.
-public(package) fun free_sur(
+public(package) fun fr_sur(
     cash: &mut ExpiryCash,
     amount: u64,
     payout_liability: u64,
@@ -73,7 +73,7 @@ public(package) fun free_sur(
 ///
 /// The caller owns the surrounding liability transition and the post-payment
 /// backing check.
-public(package) fun pay_out(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
+public(package) fun p_out(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
     assert!(cash.balance() >= amount, EInsufficientCash);
     cash.cash_balance.split(amount)
 }
@@ -88,11 +88,11 @@ public(package) fun add_im(cash: &mut ExpiryCash, amount: u64) {
 public(package) fun pay_rb(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
     assert!(amount <= cash.inventory_impact_reserve, EInventoryImpactRebateExceedsReserve);
     cash.inventory_impact_reserve = cash.inventory_impact_reserve - amount;
-    cash.pay_out(amount)
+    cash.p_out(amount)
 }
 
 /// Release the residual inventory-impact escrow after settlement, when no live
 /// close can earn another rebate. Its cash then becomes normal expiry surplus.
-public(package) fun free_imp(cash: &mut ExpiryCash) {
+public(package) fun fr_imp(cash: &mut ExpiryCash) {
     cash.inventory_impact_reserve = 0;
 }

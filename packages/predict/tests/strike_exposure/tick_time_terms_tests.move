@@ -60,11 +60,11 @@ const REASON_ADMISSION: u8 = 2;
 fun mint_probability_band_is_inclusive_at_both_ends() {
     let config = strike_exposure_config::new();
 
-    assert!(config.prob_ok(MIN_ENTRY_PROBABILITY));
-    assert!(!config.prob_ok(MIN_ENTRY_PROBABILITY - 1));
-    assert!(config.prob_ok(MAX_ENTRY_PROBABILITY));
-    assert!(!config.prob_ok(MAX_ENTRY_PROBABILITY + 1));
-    assert!(!config.prob_ok(0));
+    assert!(config.prb_ok(MIN_ENTRY_PROBABILITY));
+    assert!(!config.prb_ok(MIN_ENTRY_PROBABILITY - 1));
+    assert!(config.prb_ok(MAX_ENTRY_PROBABILITY));
+    assert!(!config.prb_ok(MAX_ENTRY_PROBABILITY + 1));
+    assert!(!config.prb_ok(0));
     destroy(config);
 }
 
@@ -78,16 +78,16 @@ fun range_band_checks_each_finite_leg_and_the_range() {
 
     // ATM to +inf: one finite leg near 1/2 and a range near 1/2.
     let atm_to_inf = range_price(&pricer, STRIKE, pos_inf());
-    assert!(config.range_ok(&atm_to_inf));
+    assert!(config.rng_ok(&atm_to_inf));
     // (90, 100]: the range is near 1/2 but the lower leg is near 1.
     let lower_leg_too_high = range_price(&pricer, LOWER_LEG_TICK, STRIKE);
-    assert!(!config.range_ok(&lower_leg_too_high));
+    assert!(!config.rng_ok(&lower_leg_too_high));
     // (100, 110]: the range is near 1/2 but the upper leg's complement is near 1.
     let higher_leg_too_high = range_price(&pricer, STRIKE, HIGHER_LEG_TICK);
-    assert!(!config.range_ok(&higher_leg_too_high));
+    assert!(!config.rng_ok(&higher_leg_too_high));
     // (110, +inf]: the range itself is near 0.
     let range_too_low = range_price(&pricer, HIGHER_LEG_TICK, pos_inf());
-    assert!(!config.range_ok(&range_too_low));
+    assert!(!config.rng_ok(&range_too_low));
 
     destroy(config);
     fixture::finish(fx, oracle, exposure);
@@ -249,13 +249,13 @@ fun allocate_mint_order_existing_fills_over_ensured_nodes() {
     assert!(exposure.nds_ex(0, STRIKE));
 
     let terms_b = exposure.quote_mint_terms(&pricer, STRIKE, pos_inf(), 0, Q_B, true);
-    let order_b = exposure.allocate(terms_b);
+    let order_b = exposure.alloc(terms_b);
     assert_eq!(order_b.id(), order::frm_tk(STRIKE, pos_inf(), Q_B, 0).id());
     assert_eq!(exposure.tr_nds(), 1);
     assert_eq!(exposure.payout_liability(), Q_B);
 
     let terms_a = exposure.quote_mint_terms(&pricer, 0, STRIKE, 0, Q_A, true);
-    let order_a = exposure.allocate(terms_a);
+    let order_a = exposure.alloc(terms_a);
     assert_eq!(order_a.id(), order::frm_tk(0, STRIKE, Q_A, 1).id());
     assert_eq!(exposure.tr_nds(), 1);
     // M = 3e9, T = 4e9: 3e9 + 1e9 / 2.
@@ -270,7 +270,7 @@ fun allocate_mint_order_existing_without_its_node_aborts() {
     let pricer = fx.load_pricer_bundle(&oracle);
 
     let terms = exposure.quote_mint_terms(&pricer, STRIKE, pos_inf(), 0, Q_B, true);
-    exposure.allocate(terms);
+    exposure.alloc(terms);
     abort 999
 }
 
@@ -282,7 +282,7 @@ fun allocate_mint_order_existing_with_terms_from_another_exposure_aborts() {
     other.ens_ns(STRIKE, pos_inf());
 
     let terms = exposure.quote_mint_terms(&pricer, STRIKE, pos_inf(), 0, Q_B, true);
-    other.allocate(terms);
+    other.alloc(terms);
     abort 999
 }
 
@@ -296,19 +296,19 @@ fun try_process_settled_close_pays_each_winner_once() {
     let order_b = mint(&mut exposure, &pricer, STRIKE, pos_inf(), Q_B);
 
     // Nothing to pay while the book is live.
-    assert!(exposure.try_pay(&order_a).is_none());
+    assert!(exposure.trypay(&order_a).is_none());
 
     exposure.set_settled(SETTLEMENT_IN_A);
     assert_eq!(exposure.payout_liability(), Q_A);
 
     // B lost: it pays zero and leaves the liability alone.
-    assert_eq!(exposure.try_pay(&order_b), option::some(0));
+    assert_eq!(exposure.trypay(&order_b), option::some(0));
     assert_eq!(exposure.payout_liability(), Q_A);
     // A won its full quantity.
-    assert_eq!(exposure.try_pay(&order_a), option::some(Q_A));
+    assert_eq!(exposure.trypay(&order_a), option::some(Q_A));
     assert_eq!(exposure.payout_liability(), 0);
     // Paying A again would underflow the settled liability: skipped, unchanged.
-    assert!(exposure.try_pay(&order_a).is_none());
+    assert!(exposure.trypay(&order_a).is_none());
     assert_eq!(exposure.payout_liability(), 0);
 
     fixture::finish(fx, oracle, exposure);
@@ -326,7 +326,7 @@ fun mint_and_check(
     expected_liability: u64,
 ) {
     let range = exposure.quote_mint_range(pricer, lower_tick, higher_tick);
-    assert_eq!(exposure.liab_add(&range, quantity), expected_liability);
+    assert_eq!(exposure.lb_add(&range, quantity), expected_liability);
     let terms = exposure.mint_terms(range, quantity, quantity);
     exposure.allocate_mint_order(terms);
     assert_eq!(exposure.payout_liability(), expected_liability);
@@ -342,7 +342,7 @@ fun close_and_check(
     expected_liability: u64,
 ): Option<Order> {
     assert_eq!(
-        exposure.liab_sub(order.lower_tick(), order.higher_tick(), close_quantity),
+        exposure.lb_sub(order.lower_tick(), order.higher_tick(), close_quantity),
         expected_liability,
     );
     let terms = exposure.quote_live_close(pricer, order, close_quantity);

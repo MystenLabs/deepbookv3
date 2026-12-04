@@ -274,7 +274,7 @@ fun pricer_snapshots_all_oracle_source_timestamps() {
     );
     let pricer = fx.load_pricer_bundle(&oracle);
 
-    assert_eq!(pricer.pyth_ts(), PYTH_SOURCE_MS);
+    assert_eq!(pricer.py_ts(), PYTH_SOURCE_MS);
     assert_eq!(pricer.bs_sts(), BLOCK_SCHOLES_SPOT_SOURCE_MS);
     assert_eq!(pricer.bs_fts(), BLOCK_SCHOLES_FORWARD_SOURCE_MS);
     assert_eq!(pricer.bs_vts(), test_constants::live_source_timestamp_ms());
@@ -453,7 +453,7 @@ fun freeze_then_thaw_preserves_the_mark() {
     assert_eq!(thawed.range_price(atm, strike(constants::pos_inf!())).probability(), range_before);
     assert_eq!(thawed.expiry_market_id(), pricer.expiry_market_id());
     assert_eq!(thawed.bs_vts(), pricer.bs_vts());
-    assert_eq!(thawed.pyth_ts(), pricer.pyth_ts());
+    assert_eq!(thawed.py_ts(), pricer.py_ts());
     assert_eq!(thawed.bs_sts(), pricer.bs_sts());
     assert_eq!(thawed.bs_fts(), pricer.bs_fts());
 
@@ -469,7 +469,7 @@ fun unusable_pyth_observation_uses_zero_timestamp_sentinel() {
     fx.set_pyth_bundle(&mut oracle, UNUSABLE_PYTH_SPOT, UNUSABLE_PYTH_SOURCE_MS);
     let pricer = fx.load_pricer_bundle(&oracle);
 
-    assert_eq!(pricer.pyth_ts(), NO_USABLE_PYTH_SOURCE_TIMESTAMP_MS);
+    assert_eq!(pricer.py_ts(), NO_USABLE_PYTH_SOURCE_TIMESTAMP_MS);
     test_helpers::assert_within(
         pricer.up_price(strike(test_constants::default_live_price())),
         AT_THE_FORWARD_UP,
@@ -569,7 +569,7 @@ fun carried_pyth_price_does_not_resurrect_the_live_reanchor() {
     fx.set_pyth_spot_freshness_for_testing(&mut oracle, TIGHT_PYTH_FRESHNESS_MS);
     fx.set_pyth_bundle(&mut oracle, DIVERGED_PYTH_SPOT, DIVERGED_PYTH_SOURCE_MS);
 
-    let pyth_budget = oracle_fixture::config(&oracle).pr_cfg().pyth_age();
+    let pyth_budget = oracle_fixture::config(&oracle).pr_cfg().py_age();
 
     // Pyth stalls: one ms past the budget the diverged print is stale, so the
     // forward is the stored Block Scholes forward = 100e9.
@@ -592,7 +592,7 @@ fun carried_pyth_price_does_not_resurrect_the_live_reanchor() {
     // generation time, so the forward stays on the Block Scholes fallback rather
     // than snapping back to the frozen 102e9 re-anchor.
     let pricer = fx.load_pricer_bundle(&oracle);
-    assert_eq!(pricer.pyth_ts(), DIVERGED_PYTH_SOURCE_MS);
+    assert_eq!(pricer.py_ts(), DIVERGED_PYTH_SOURCE_MS);
     test_helpers::assert_within(
         pricer.up_price(strike(test_constants::default_live_price())),
         AT_THE_FORWARD_UP,
@@ -621,7 +621,7 @@ fun use_pyth_spot_for_forward_selects_the_live_forward_source() {
     // and well inside the (longer) Block Scholes one, so the switch is the only
     // thing that can decide the source here.
     fx.set_pyth_bundle(&mut oracle, DIVERGED_PYTH_SPOT, DIVERGED_PYTH_SOURCE_MS);
-    assert!(oracle_fixture::config(&oracle).pr_cfg().pyth_fwd());
+    assert!(oracle_fixture::config(&oracle).pr_cfg().py_fwd());
 
     // Default on: the fresh spot carries the basis, so forward = mul(102e9, 1.0)
     // = 102e9 and the diverged strike is the at-the-money one.
@@ -645,7 +645,7 @@ fun use_pyth_spot_for_forward_selects_the_live_forward_source() {
     assert_eq!(pricer.up_price(strike(DIVERGED_PYTH_SPOT)), 0);
     // The spot is out of the forward, not out of the snapshot: trade events still
     // report which Pyth observation was current when the quote was taken.
-    assert_eq!(pricer.pyth_ts(), DIVERGED_PYTH_SOURCE_MS);
+    assert_eq!(pricer.py_ts(), DIVERGED_PYTH_SOURCE_MS);
 
     // Back on: the same admin path restores the re-anchor, so the switch is a
     // reversible policy knob and not a one-way migration.
@@ -682,7 +682,7 @@ fun fresh_pyth_remains_selected_when_block_scholes_is_newer() {
     );
 
     let pricer = fx.load_pricer_bundle(&oracle);
-    assert!(pricer.pyth_ts() < pricer.bs_sts());
+    assert!(pricer.py_ts() < pricer.bs_sts());
     test_helpers::assert_within(
         pricer.up_price(strike(DIVERGED_PYTH_SPOT)),
         AT_THE_FORWARD_UP,
@@ -715,7 +715,7 @@ fun live_forward_switches_source_exactly_at_pyth_staleness_boundary() {
 
     // The stale-Pyth/fresh-Block-Scholes window exists because the test tightens
     // the Pyth budget strictly below the BS price budget.
-    let pyth_budget = oracle_fixture::config(&oracle).pr_cfg().pyth_age();
+    let pyth_budget = oracle_fixture::config(&oracle).pr_cfg().py_age();
     assert!(pyth_budget
             < oracle_fixture::config(&oracle).pr_cfg().bs_age());
 
@@ -739,7 +739,7 @@ fun live_forward_switches_source_exactly_at_pyth_staleness_boundary() {
         AT_THE_FORWARD_UP_BUDGET,
     );
     assert_eq!(pricer.up_price(strike(DIVERGED_PYTH_SPOT)), 0);
-    assert_eq!(pricer.pyth_ts(), DIVERGED_PYTH_SOURCE_MS);
+    assert_eq!(pricer.py_ts(), DIVERGED_PYTH_SOURCE_MS);
 
     oracle_fixture::return_oracle_bundle(oracle);
     fx.finish();

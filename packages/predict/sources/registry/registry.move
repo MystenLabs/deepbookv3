@@ -61,7 +61,7 @@ public struct Registry has key {
 
 /// Dynamic-field key of the registry's cadence table: a `vector<u64>` of cadence
 /// periods in milliseconds, indexed by cadence ID. Absent until the first
-/// `add_cadence`, when it is created from `market_manager::base_per`.
+/// `add_cadence`, when it is created from `market_manager::bs_per`.
 public struct CadencePeriodsKey() has copy, drop, store;
 
 // === Public Functions ===
@@ -256,13 +256,13 @@ public fun add_cadence(
     config.chk_version();
     let registry_id = registry.id();
     if (!registry.id.exists_(CadencePeriodsKey())) {
-        registry.id.add(CadencePeriodsKey(), market_manager::base_per());
+        registry.id.add(CadencePeriodsKey(), market_manager::bs_per());
     };
     let cadence_id = market_manager::ad_per(
         registry.id.borrow_mut(CadencePeriodsKey()),
         period_ms,
     );
-    config_events::cad_add(registry_id, cadence_id, period_ms);
+    config_events::cd_add(registry_id, cadence_id, period_ms);
     cadence_id
 }
 
@@ -296,7 +296,7 @@ public fun set_template_cadence_config(
             initial_expiry_cash,
             window_size,
         );
-    config_events::cad_upd(
+    config_events::cd_upd(
         registry.id(),
         propbook_underlying_id,
         cadence_id,
@@ -400,14 +400,14 @@ public fun create_and_share_expiry_market_with_band(
     registry.ck_lcc(lifecycle_cap);
     config.chk_trading();
     // Deliberately NOT gated on the valuation flag: creation moves no cash
-    // (`plp::reg_exp` records targets; funding is a later rebalance), an
+    // (`plp::rg_exp` records targets; funding is a later rebalance), an
     // in-flight flush's expected set is frozen at its snapshot so the new market
     // is simply not part of it, and funding it mid-window cannot reach the mark
     // — every figure it reads was frozen at the snapshot instant, which counts
     // that cash as the idle it then was. The market joins the next flush's
     // snapshot. Gating here would gap a fast market cadence for as long as a
     // stalled flush holds the flag.
-    let mut strike_exposure_config = config.se_snap();
+    let mut strike_exposure_config = config.se_snp();
     let (min_entry_probability, max_entry_probability) = strike_exposure_config.narrow(
         min_entry_probability,
         max_entry_probability,
@@ -437,7 +437,7 @@ public fun create_and_share_expiry_market_with_band(
         max_expiry_allocation,
         ctx,
     );
-    pool_vault.reg_exp(
+    pool_vault.rg_exp(
         expiry_market_id,
         expiry,
         max_expiry_allocation,
@@ -448,7 +448,7 @@ public fun create_and_share_expiry_market_with_band(
     registry
         .market_manager
         .note_expiry(&periods, propbook_underlying_id, cadence_id, expiry, expiry_market_id);
-    config_events::mkt_new(
+    config_events::mk_new(
         expiry_market_id,
         pool_vault_id,
         propbook_underlying_id,
@@ -457,7 +457,7 @@ public fun create_and_share_expiry_market_with_band(
         admission_tick_size,
         max_expiry_allocation,
         initial_expiry_cash,
-        config.se_tmpl(),
+        config.se_tpl(),
         min_entry_probability,
         max_entry_probability,
     );
@@ -521,7 +521,7 @@ fun ck_pvc(registry: &Registry, cap: &PoolValuationCap) {
 /// built-in six.
 fun cd_prs(registry: &Registry): vector<u64> {
     if (registry.id.exists_(CadencePeriodsKey())) *registry.id.borrow(CadencePeriodsKey())
-    else market_manager::base_per()
+    else market_manager::bs_per()
 }
 
 // === Test-Only Functions ===
