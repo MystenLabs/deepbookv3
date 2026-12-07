@@ -220,7 +220,7 @@ public fun id(vault: &PoolVault): ID {
 
 /// Return idle USDC for SDK and devInspect state reads.
 public fun idle_balance(vault: &PoolVault): u64 {
-    vault.expiry_accounting.idle_balance()
+    vault.expiry_accounting.idl_bl()
 }
 
 /// Return protocol-owned USDC for SDK and devInspect state reads.
@@ -240,12 +240,12 @@ public fun plp_total_supply(vault: &PoolVault): u64 {
 
 /// Return pending LP supply count for SDK and devInspect queue reads.
 public fun supply_requests_pending(vault: &PoolVault): u64 {
-    vault.lp.supply_requests_pending()
+    vault.lp.sp_pnd()
 }
 
 /// Return pending LP withdrawal count for SDK and devInspect queue reads.
 public fun withdraw_requests_pending(vault: &PoolVault): u64 {
-    vault.lp.withdraw_requests_pending()
+    vault.lp.wd_pnd()
 }
 
 /// Return active expiry IDs for external PTB construction and pool inspection.
@@ -255,7 +255,7 @@ public fun active_expiry_markets(vault: &PoolVault): vector<ID> {
 
 /// Return the pre-expiry active count for SDK and devInspect capacity reads.
 public fun active_live_expiry_count(vault: &PoolVault, clock: &Clock): u64 {
-    vault.expiry_accounting.active_live_expiry_count(clock.timestamp_ms())
+    vault.expiry_accounting.alx_ct(clock.timestamp_ms())
 }
 
 /// Return the profit-basis debits for external accounting observability.
@@ -398,7 +398,7 @@ public fun seal_valuation_snapshot(
     config.chk_version();
     config.ck_val();
     let SnapshotStage {} = stage;
-    let frozen_idle_balance = vault.expiry_accounting.idle_balance();
+    let frozen_idle_balance = vault.expiry_accounting.idl_bl();
     let frozen_profit_basis_credits = vault.expiry_accounting.profit_basis_credits();
     let frozen_profit_basis_debits = vault.expiry_accounting.profit_basis_debits();
     let frozen_pending_protocol_profit = vault.expiry_accounting.pending_protocol_profit();
@@ -536,7 +536,7 @@ public fun finish_flush(
         ..,
     } = valuation;
 
-    let idle_balance_before = vault.expiry_accounting.idle_balance();
+    let idle_balance_before = vault.expiry_accounting.idl_bl();
     let pool_nav = pool_value(
         frozen_idle_balance,
         frozen_profit_basis_credits,
@@ -595,7 +595,7 @@ public fun finish_flush(
         drain_summary.sup_fl(),
         drain_summary.wd_fl(),
         drain_summary.procd(),
-        vault.expiry_accounting.idle_balance(),
+        vault.expiry_accounting.idl_bl(),
         total_supply_after,
         supply_request_cutoff,
         withdraw_request_cutoff,
@@ -754,7 +754,7 @@ public fun add_usdc_to_plp(
     // rounding and retained fees that follow a contribution have nine times the pool's
     // cash of room before they could carry the mark out of it.
     let cash_after =
-        vault.expiry_accounting.idle_balance()
+        vault.expiry_accounting.idl_bl()
         + vault.expiry_accounting.deployed()
         + amount;
     assert!(
@@ -818,7 +818,7 @@ public fun request_supply(
     let vault_id = vault.id();
     let account_id = account.account_id();
     let recipient = account.receive_address();
-    let index = vault.lp.request_supply(payment, account_id, recipient, min_plp_out);
+    let index = vault.lp.rq_sp(payment, account_id, recipient, min_plp_out);
     vault_events::sp_req(
         vault_id,
         account_id,
@@ -826,7 +826,7 @@ public fun request_supply(
         index,
         amount,
         min_plp_out,
-        vault.lp.supply_requests_pending(),
+        vault.lp.sp_pnd(),
     );
     index
 }
@@ -862,7 +862,7 @@ public fun request_withdraw(
     let vault_id = vault.id();
     let account_id = account.account_id();
     let recipient = account.receive_address();
-    let index = vault.lp.request_withdraw(lp, account_id, recipient, min_usdc_out);
+    let index = vault.lp.rq_wd(lp, account_id, recipient, min_usdc_out);
     vault_events::wd_req(
         vault_id,
         account_id,
@@ -870,7 +870,7 @@ public fun request_withdraw(
         index,
         amount,
         min_usdc_out,
-        vault.lp.withdraw_requests_pending(),
+        vault.lp.wd_pnd(),
     );
     index
 }
@@ -899,7 +899,7 @@ public fun cancel_supply_request(
     wrapper.settle<USDC>(root, clock);
     let account = wrapper.load_account_mut(auth);
     let recipient = account.receive_address();
-    let (account_id, amount, refund) = vault.lp.cancel_supply_request(recipient, index);
+    let (account_id, amount, refund) = vault.lp.cx_sp(recipient, index);
     account.deposit<USDC>(refund.into_coin(ctx));
     vault_events::rq_cxl(
         vault_id,
@@ -909,7 +909,7 @@ public fun cancel_supply_request(
         amount,
         true,
         constants::request_cancel_reason_user!(),
-        vault.lp.supply_requests_pending(),
+        vault.lp.sp_pnd(),
     );
 }
 
@@ -937,7 +937,7 @@ public fun cancel_withdraw_request(
     wrapper.settle<PLP>(root, clock);
     let account = wrapper.load_account_mut(auth);
     let recipient = account.receive_address();
-    let (account_id, amount, refund) = vault.lp.cancel_withdraw_request(recipient, index);
+    let (account_id, amount, refund) = vault.lp.cx_wd(recipient, index);
     account.deposit<PLP>(refund.into_coin(ctx));
     vault_events::rq_cxl(
         vault_id,
@@ -947,7 +947,7 @@ public fun cancel_withdraw_request(
         amount,
         false,
         constants::request_cancel_reason_user!(),
-        vault.lp.withdraw_requests_pending(),
+        vault.lp.wd_pnd(),
     );
 }
 
@@ -976,7 +976,7 @@ public(package) fun rg_exp(
         assert!(
             vault
                 .expiry_accounting
-                .active_live_expiry_count(now_ms) < constants::max_live_expiry_markets!(),
+                .alx_ct(now_ms) < constants::max_live_expiry_markets!(),
             EMaxLiveExpiryMarketsExceeded,
         );
     };
@@ -1086,7 +1086,7 @@ fun top_up_live(
 ) {
     let requested_top_up = target_cash - cash_balance;
     let funding_room = vault.expiry_accounting.av_fnd(expiry_market_id);
-    let top_up = requested_top_up.min(vault.expiry_accounting.idle_balance()).min(funding_room);
+    let top_up = requested_top_up.min(vault.expiry_accounting.idl_bl()).min(funding_room);
     if (top_up == 0) return;
 
     let cash = vault.expiry_accounting.snd_ex(expiry_market_id, top_up);
@@ -1290,7 +1290,7 @@ fun st_val(
     if (vault.valuation.is_some()) {
         vault.dc_val(config);
     };
-    config.begin_val();
+    config.bg_val();
     config.op_snp();
     vault.valuation =
         option::some(PoolValuation {

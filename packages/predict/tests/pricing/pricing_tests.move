@@ -451,7 +451,7 @@ fun freeze_then_thaw_preserves_the_mark() {
     let thawed = pricer.into_frozen().thaw();
     assert_eq!(thawed.up_price(atm), up_before);
     assert_eq!(thawed.range_price(atm, strike(constants::pos_inf!())).probability(), range_before);
-    assert_eq!(thawed.expiry_market_id(), pricer.expiry_market_id());
+    assert_eq!(thawed.em_id(), pricer.em_id());
     assert_eq!(thawed.bs_vts(), pricer.bs_vts());
     assert_eq!(thawed.py_ts(), pricer.py_ts());
     assert_eq!(thawed.bs_sts(), pricer.bs_sts());

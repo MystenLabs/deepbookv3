@@ -132,11 +132,11 @@ public(package) fun mnt_lk<LP>(book: &mut LpBook<LP>, amount: u64) {
     book.locked_lp.join(book.treasury_cap.mint_balance(amount));
 }
 
-public(package) fun supply_requests_pending<LP>(book: &LpBook<LP>): u64 {
+public(package) fun sp_pnd<LP>(book: &LpBook<LP>): u64 {
     book.supply_queue.pending
 }
 
-public(package) fun withdraw_requests_pending<LP>(book: &LpBook<LP>): u64 {
+public(package) fun wd_pnd<LP>(book: &LpBook<LP>): u64 {
     book.withdraw_queue.pending
 }
 
@@ -152,7 +152,7 @@ public(package) fun nx_wd<LP>(book: &LpBook<LP>): u64 {
     book.withdraw_queue.next_index
 }
 
-public(package) fun request_supply<LP>(
+public(package) fun rq_sp<LP>(
     book: &mut LpBook<LP>,
     payment: Coin<USDC>,
     account_id: ID,
@@ -163,7 +163,7 @@ public(package) fun request_supply<LP>(
     book.supply_queue.enq(account_id, recipient, payment.into_balance(), min_plp_out)
 }
 
-public(package) fun request_withdraw<LP>(
+public(package) fun rq_wd<LP>(
     book: &mut LpBook<LP>,
     lp: Coin<LP>,
     account_id: ID,
@@ -174,7 +174,7 @@ public(package) fun request_withdraw<LP>(
     book.withdraw_queue.enq(account_id, recipient, lp.into_balance(), min_usdc_out)
 }
 
-public(package) fun cancel_supply_request<LP>(
+public(package) fun cx_sp<LP>(
     book: &mut LpBook<LP>,
     recipient: address,
     index: u64,
@@ -183,7 +183,7 @@ public(package) fun cancel_supply_request<LP>(
     (request.account_id, request.amount, refund)
 }
 
-public(package) fun cancel_withdraw_request<LP>(
+public(package) fun cx_wd<LP>(
     book: &mut LpBook<LP>,
     recipient: address,
     index: u64,
@@ -510,7 +510,7 @@ fun dr_wd<LP>(
                 // ulp of idle is left behind rather than the requester being shorted.
                 // Only the net leaves the pool, so idle is measured against the net and
                 // the retained fee never has to be funded.
-                let idle = ledger.idle_balance();
+                let idle = ledger.idl_bl();
                 let (burn_shares, payout, fee) = if (idle >= payout) {
                     (request.amount, payout, fee)
                 } else {

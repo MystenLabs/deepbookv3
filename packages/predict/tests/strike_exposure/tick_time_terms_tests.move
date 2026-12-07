@@ -222,7 +222,7 @@ fun close_liability_after_matches_the_post_close_payout_liability() {
     let order_a = mint(&mut exposure, &pricer, 0, STRIKE, Q_A);
     let order_b = mint(&mut exposure, &pricer, STRIKE, pos_inf(), Q_B);
     // M = 3e9, T = 4e9: 3e9 + 1e9 / 2.
-    assert_eq!(exposure.payout_liability(), LIABILITY_A_B);
+    assert_eq!(exposure.po_lb(), LIABILITY_A_B);
 
     // Close 1e9 of A: A's side drops to 2e9, B's stays 1e9. M = 2e9, T = 3e9,
     // liability 2e9 + 1e9 / 2 = 2.5e9.
@@ -252,14 +252,14 @@ fun allocate_mint_order_existing_fills_over_ensured_nodes() {
     let order_b = exposure.alloc(terms_b);
     assert_eq!(order_b.id(), order::frm_tk(STRIKE, pos_inf(), Q_B, 0).id());
     assert_eq!(exposure.tr_nds(), 1);
-    assert_eq!(exposure.payout_liability(), Q_B);
+    assert_eq!(exposure.po_lb(), Q_B);
 
     let terms_a = exposure.quote_mint_terms(&pricer, 0, STRIKE, 0, Q_A, true);
     let order_a = exposure.alloc(terms_a);
     assert_eq!(order_a.id(), order::frm_tk(0, STRIKE, Q_A, 1).id());
     assert_eq!(exposure.tr_nds(), 1);
     // M = 3e9, T = 4e9: 3e9 + 1e9 / 2.
-    assert_eq!(exposure.payout_liability(), LIABILITY_A_B);
+    assert_eq!(exposure.po_lb(), LIABILITY_A_B);
 
     fixture::finish(fx, oracle, exposure);
 }
@@ -299,17 +299,17 @@ fun try_process_settled_close_pays_each_winner_once() {
     assert!(exposure.trypay(&order_a).is_none());
 
     exposure.set_settled(SETTLEMENT_IN_A);
-    assert_eq!(exposure.payout_liability(), Q_A);
+    assert_eq!(exposure.po_lb(), Q_A);
 
     // B lost: it pays zero and leaves the liability alone.
     assert_eq!(exposure.trypay(&order_b), option::some(0));
-    assert_eq!(exposure.payout_liability(), Q_A);
+    assert_eq!(exposure.po_lb(), Q_A);
     // A won its full quantity.
     assert_eq!(exposure.trypay(&order_a), option::some(Q_A));
-    assert_eq!(exposure.payout_liability(), 0);
+    assert_eq!(exposure.po_lb(), 0);
     // Paying A again would underflow the settled liability: skipped, unchanged.
     assert!(exposure.trypay(&order_a).is_none());
-    assert_eq!(exposure.payout_liability(), 0);
+    assert_eq!(exposure.po_lb(), 0);
 
     fixture::finish(fx, oracle, exposure);
 }
@@ -329,7 +329,7 @@ fun mint_and_check(
     assert_eq!(exposure.lb_add(&range, quantity), expected_liability);
     let terms = exposure.mint_terms(range, quantity, quantity);
     exposure.allocate_mint_order(terms);
-    assert_eq!(exposure.payout_liability(), expected_liability);
+    assert_eq!(exposure.po_lb(), expected_liability);
 }
 
 /// Check the predicted liability of a close, apply it, and check the backing
@@ -347,7 +347,7 @@ fun close_and_check(
     );
     let terms = exposure.quote_live_close(pricer, order, close_quantity);
     let survivor = exposure.apply_close(terms, &vec_map::empty());
-    assert_eq!(exposure.payout_liability(), expected_liability);
+    assert_eq!(exposure.po_lb(), expected_liability);
     survivor
 }
 

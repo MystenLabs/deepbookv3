@@ -216,7 +216,7 @@ fun backing_buffer_lambda_market_snapshot_freezes_at_creation() {
     fx.set_template_backing_buffer_lambda(config_constants::min_backing_buffer_lambda!());
     let market = fx.take_market_bundle(expiry_id);
     let snapshot = helpers::config(&market).se_snp();
-    assert_eq!(snapshot.backing_buffer_lambda(), config_constants::min_backing_buffer_lambda!());
+    assert_eq!(snapshot.bb_lam(), config_constants::min_backing_buffer_lambda!());
     assert_eq!(
         helpers::market(&market).backing_buffer_lambda(),
         config_constants::max_backing_buffer_lambda!(),
@@ -477,7 +477,7 @@ fun plp_withdraw_fee_rate_above_max_aborts() {
 fun set_plp_supply_fee_rate_during_valuation_aborts() {
     let (scenario, admin_cap, config_id, clock) = new_shared_config();
     let mut config = scenario.take_shared_by_id<ProtocolConfig>(config_id);
-    config.begin_val();
+    config.bg_val();
     config.set_plp_supply_fee_rate(&admin_cap, config_constants::min_plp_fee_rate!(), &clock);
     abort 999
 }
@@ -486,7 +486,7 @@ fun set_plp_supply_fee_rate_during_valuation_aborts() {
 fun set_plp_withdraw_fee_rate_during_valuation_aborts() {
     let (scenario, admin_cap, config_id, clock) = new_shared_config();
     let mut config = scenario.take_shared_by_id<ProtocolConfig>(config_id);
-    config.begin_val();
+    config.bg_val();
     config.set_plp_withdraw_fee_rate(&admin_cap, config_constants::min_plp_fee_rate!(), &clock);
     abort 999
 }

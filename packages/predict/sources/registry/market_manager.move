@@ -140,7 +140,7 @@ public(package) fun new(ctx: &mut TxContext): MarketManager {
     }
 }
 
-public(package) fun expiry_market_id(
+public(package) fun em_id(
     manager: &MarketManager,
     propbook_underlying_id: u32,
     expiry: u64,
@@ -154,7 +154,7 @@ public(package) fun expiry_market_id(
 }
 
 /// Return the stored deployment policy for one underlying/cadence.
-public(package) fun cadence_config(
+public(package) fun cd_cf(
     manager: &MarketManager,
     periods: &vector<u64>,
     propbook_underlying_id: u32,
@@ -166,7 +166,7 @@ public(package) fun cadence_config(
 
 /// Return every deployment policy for one underlying, one entry per cadence in
 /// `periods` and indexed by cadence ID.
-public(package) fun cadence_configs(
+public(package) fun cd_cfs(
     manager: &MarketManager,
     periods: &vector<u64>,
     propbook_underlying_id: u32,
@@ -237,7 +237,7 @@ public(package) fun tick_size(deployable: &DeployableMarket): u64 {
     deployable.cadence.tick_size
 }
 
-public(package) fun admission_tick_size(deployable: &DeployableMarket): u64 {
+public(package) fun adm_ts(deployable: &DeployableMarket): u64 {
     deployable.cadence.admission_tick_size
 }
 
@@ -282,7 +282,7 @@ public(package) fun in_csh(deployable: &DeployableMarket): u64 {
     deployable.cadence.initial_expiry_cash
 }
 
-public(package) fun register_underlying(manager: &mut MarketManager, propbook_underlying_id: u32) {
+public(package) fun reg_un(manager: &mut MarketManager, propbook_underlying_id: u32) {
     assert!(
         !manager.underlying_configs.contains(propbook_underlying_id),
         EUnderlyingAlreadyRegistered,
@@ -300,7 +300,7 @@ public(package) fun register_underlying(manager: &mut MarketManager, propbook_un
 
 /// Set one underlying's terms for one cadence. The sum of the underlying's enabled
 /// windows may not rise above `constants::max_live_expiry_markets` (see `wsm_ok`).
-public(package) fun set_template_cadence_config(
+public(package) fun st_tcc(
     manager: &mut MarketManager,
     periods: &vector<u64>,
     propbook_underlying_id: u32,

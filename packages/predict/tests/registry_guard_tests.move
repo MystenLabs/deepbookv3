@@ -1004,7 +1004,7 @@ fun record_expiry_creation_duplicate_expiry_aborts() {
     let periods = market_manager::bs_per();
     let expiry = constants::one_week_ms!();
 
-    manager.register_underlying(test_constants::propbook_underlying_id());
+    manager.reg_un(test_constants::propbook_underlying_id());
     manager.note_expiry(
         &periods,
         test_constants::propbook_underlying_id(),

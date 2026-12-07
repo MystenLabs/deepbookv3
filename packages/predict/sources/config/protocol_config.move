@@ -434,7 +434,7 @@ public fun set_use_pyth_spot_for_forward(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config.pricing_config.set_use_pyth_spot_for_forward(enabled);
+    config.pricing_config.st_upf(enabled);
     config_events::pr_upd(&config.pricing_config, clock.timestamp_ms());
 }
 
@@ -453,7 +453,7 @@ public fun set_pyth_spot_freshness_ms(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config.pricing_config.set_pyth_spot_freshness_ms(value);
+    config.pricing_config.st_psf(value);
     config_events::pr_upd(&config.pricing_config, clock.timestamp_ms());
 }
 
@@ -466,7 +466,7 @@ public fun set_block_scholes_price_freshness_ms(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config.pricing_config.set_block_scholes_price_freshness_ms(value);
+    config.pricing_config.st_bpf(value);
     config_events::pr_upd(&config.pricing_config, clock.timestamp_ms());
 }
 
@@ -479,7 +479,7 @@ public fun set_block_scholes_svi_freshness_ms(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config.pricing_config.set_block_scholes_svi_freshness_ms(value);
+    config.pricing_config.st_bsf(value);
     config_events::pr_upd(&config.pricing_config, clock.timestamp_ms());
 }
 
@@ -1040,7 +1040,7 @@ public(package) fun fz_all(config: &mut ProtocolConfig) {
 /// multi-transaction span and mint its ordinal. Bumping `flush_seq` here is what
 /// invalidates every stamp a previous flush left behind, so neither completion
 /// nor abort ever needs to visit stamped markets.
-public(package) fun begin_val(config: &mut ProtocolConfig) {
+public(package) fun bg_val(config: &mut ProtocolConfig) {
     config.chk_no_val();
     config.flush_seq = config.flush_seq + 1;
     config.valuation_in_progress = true;

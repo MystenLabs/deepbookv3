@@ -61,12 +61,12 @@ fun send_and_receive_track_profit_basis() {
     destroy(ledger.snd_ex(id, 700));
     assert_eq!(ledger.profit_basis_debits(), 700);
     assert_eq!(ledger.profit_basis_credits(), 0);
-    assert_eq!(ledger.idle_balance(), 300);
+    assert_eq!(ledger.idl_bl(), 300);
 
     // Expiry returns 250: credits += 250, idle 300 -> 550.
     ledger.exp_in(balance::create_for_testing<USDC>(250), id);
     assert_eq!(ledger.profit_basis_credits(), 250);
-    assert_eq!(ledger.idle_balance(), 550);
+    assert_eq!(ledger.idl_bl(), 550);
 
     // Net funding room mirrors the two moves: 1000 cap - (700 sent - 250 returned).
     assert_eq!(ledger.av_fnd(id), 550);
@@ -272,7 +272,7 @@ fun deployed_expiry_cash_sums_active_net_funding() {
     destroy(ledger.snd_ex(id_a, 700));
     destroy(ledger.snd_ex(id_b, 200));
     assert_eq!(ledger.deployed(), 900);
-    assert_eq!(ledger.idle_balance(), 100);
+    assert_eq!(ledger.idl_bl(), 100);
 
     // A returns 250: A nets 700 - 250 = 450, so 450 + 200 = 650.
     ledger.exp_in(balance::create_for_testing<USDC>(250), id_a);
@@ -313,12 +313,12 @@ fun parking_into_a_market_that_returned_profit_lowers_guard_cash() {
     // Idle 1000 - 100 + 400 = 1300, deployed max(0, 100 - 400) = 0.
     destroy(ledger.snd_ex(id, 100));
     ledger.exp_in(balance::create_for_testing<USDC>(400), id);
-    assert_eq!(ledger.idle_balance() + ledger.deployed(), 1300);
+    assert_eq!(ledger.idl_bl() + ledger.deployed(), 1300);
 
     // A top-up parks 300 back in the market. Pool value is unchanged, but idle is 1000
     // and deployed is max(0, 400 - 400) = 0, so the guard now sees 1000.
     destroy(ledger.snd_ex(id, 300));
-    assert_eq!(ledger.idle_balance() + ledger.deployed(), 1000);
+    assert_eq!(ledger.idl_bl() + ledger.deployed(), 1000);
 
     destroy(ledger);
 }
@@ -344,12 +344,12 @@ fun deactivate_removes_from_active_set_and_reports_presence() {
         LIFETIME_CAP_RATE,
     );
     assert_eq!(ledger.active_expiry_markets().length(), 2);
-    assert_eq!(ledger.active_live_expiry_count(BEFORE_EXPIRY_A_MS), 2);
+    assert_eq!(ledger.alx_ct(BEFORE_EXPIRY_A_MS), 2);
 
     assert!(ledger.deactivate(id_a));
     assert_eq!(ledger.active_expiry_markets().length(), 1);
     assert!(ledger.active_expiry_markets().contains(&id_b));
-    assert_eq!(ledger.active_live_expiry_count(BEFORE_EXPIRY_A_MS), 1);
+    assert_eq!(ledger.alx_ct(BEFORE_EXPIRY_A_MS), 1);
 
     // Second deactivation of the same expiry is a reported no-op.
     assert!(!ledger.deactivate(id_a));
@@ -377,10 +377,10 @@ fun active_live_expiry_count_ignores_expired_unswept_markets() {
         LIFETIME_CAP_RATE,
     );
 
-    assert_eq!(ledger.active_live_expiry_count(BEFORE_EXPIRY_A_MS), 2);
-    assert_eq!(ledger.active_live_expiry_count(AT_EXPIRY_A_MS), 1);
-    assert_eq!(ledger.active_live_expiry_count(BETWEEN_EXPIRIES_MS), 1);
-    assert_eq!(ledger.active_live_expiry_count(AT_EXPIRY_B_MS), 0);
+    assert_eq!(ledger.alx_ct(BEFORE_EXPIRY_A_MS), 2);
+    assert_eq!(ledger.alx_ct(AT_EXPIRY_A_MS), 1);
+    assert_eq!(ledger.alx_ct(BETWEEN_EXPIRIES_MS), 1);
+    assert_eq!(ledger.alx_ct(AT_EXPIRY_B_MS), 0);
 
     destroy(ledger);
 }

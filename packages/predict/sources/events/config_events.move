@@ -203,14 +203,14 @@ public struct MarketSettled has copy, drop, store {
 
 public(package) fun se_upd(config: &StrikeExposureConfig, onchain_timestamp_ms: u64) {
     event::emit(StrikeExposureTemplateConfigUpdated {
-        backing_buffer_lambda: config.backing_buffer_lambda(),
+        backing_buffer_lambda: config.bb_lam(),
         base_fee: config.base_fee(),
         min_fee: config.min_fee(),
         min_entry_probability: config.mn_prb(),
         max_entry_probability: config.mx_prb(),
-        expiry_fee_window_ms: config.expiry_fee_window_ms(),
-        expiry_fee_max_multiplier: config.expiry_fee_max_multiplier(),
-        inventory_impact_max_rate: config.inventory_impact_max_rate(),
+        expiry_fee_window_ms: config.efw_ms(),
+        expiry_fee_max_multiplier: config.efm_ml(),
+        inventory_impact_max_rate: config.iim_rt(),
         onchain_timestamp_ms,
     });
 }
@@ -326,14 +326,14 @@ public(package) fun mk_new(
         admission_tick_size,
         max_expiry_allocation,
         initial_expiry_cash,
-        backing_buffer_lambda: strike_exposure_config.backing_buffer_lambda(),
+        backing_buffer_lambda: strike_exposure_config.bb_lam(),
         base_fee: strike_exposure_config.base_fee(),
         min_fee: strike_exposure_config.min_fee(),
         min_entry_probability,
         max_entry_probability,
-        expiry_fee_window_ms: strike_exposure_config.expiry_fee_window_ms(),
-        expiry_fee_max_multiplier: strike_exposure_config.expiry_fee_max_multiplier(),
-        inventory_impact_max_rate: strike_exposure_config.inventory_impact_max_rate(),
+        expiry_fee_window_ms: strike_exposure_config.efw_ms(),
+        expiry_fee_max_multiplier: strike_exposure_config.efm_ml(),
+        inventory_impact_max_rate: strike_exposure_config.iim_rt(),
     });
 }
 

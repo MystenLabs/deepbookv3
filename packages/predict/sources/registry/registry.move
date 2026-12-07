@@ -77,7 +77,7 @@ public fun expiry_market_id(
     propbook_underlying_id: u32,
     expiry: u64,
 ): Option<ID> {
-    registry.market_manager.expiry_market_id(propbook_underlying_id, expiry)
+    registry.market_manager.em_id(propbook_underlying_id, expiry)
 }
 
 /// Return deployment policy for SDK and devInspect market discovery.
@@ -86,7 +86,7 @@ public fun cadence_config(
     propbook_underlying_id: u32,
     cadence_id: u8,
 ): CadenceConfig {
-    registry.market_manager.cadence_config(&registry.cd_prs(), propbook_underlying_id, cadence_id)
+    registry.market_manager.cd_cf(&registry.cd_prs(), propbook_underlying_id, cadence_id)
 }
 
 /// Return one underlying's complete deployment policy as a single coherent
@@ -99,7 +99,7 @@ public fun cadence_configs(
     registry: &Registry,
     propbook_underlying_id: u32,
 ): vector<CadenceConfig> {
-    registry.market_manager.cadence_configs(&registry.cd_prs(), propbook_underlying_id)
+    registry.market_manager.cd_cfs(&registry.cd_prs(), propbook_underlying_id)
 }
 
 /// Return every cadence's period in milliseconds, indexed by cadence ID, for
@@ -239,7 +239,7 @@ public fun register_underlying(
     propbook_underlying_id: u32,
 ) {
     config.chk_version();
-    registry.market_manager.register_underlying(propbook_underlying_id);
+    registry.market_manager.reg_un(propbook_underlying_id);
 }
 
 /// Append a cadence with period `period_ms` to the cadence table and return its ID.
@@ -286,7 +286,7 @@ public fun set_template_cadence_config(
     let periods = registry.cd_prs();
     registry
         .market_manager
-        .set_template_cadence_config(
+        .st_tcc(
             &periods,
             propbook_underlying_id,
             cadence_id,
@@ -419,7 +419,7 @@ public fun create_and_share_expiry_market_with_band(
     let expiry = deployable.expiry();
     expected_expiry.do!(|expected| assert!(expiry == expected, EUnexpectedExpiry));
     let tick_size = deployable.tick_size();
-    let admission_tick_size = deployable.admission_tick_size();
+    let admission_tick_size = deployable.adm_ts();
     // `ExpiryPnl` reports this stored time as the market's cadence-period start
     // (`period_start_ms`), so changing the lookback changes that event field's meaning.
     let reference_tick_source_timestamp_ms = expiry - market_manager::cd_per(&periods, cadence_id);

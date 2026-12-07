@@ -828,7 +828,7 @@ fun builtin_terms_after_add_cadence_keep_six_stored_rows() {
     let mut ctx = tx_context::dummy();
     let mut manager = market_manager::new(&mut ctx);
     let mut periods = market_manager::bs_per();
-    manager.register_underlying(UNDERLYING_BTC);
+    manager.reg_un(UNDERLYING_BTC);
     let fifteen = market_manager::ad_per(&mut periods, FIFTEEN_MINUTES_MS);
 
     // Writing a built-in cadence leaves the rows at six, so package versions from
@@ -855,7 +855,7 @@ fun register_underlying_after_add_cadence_stores_six_rows() {
     let mut ctx = tx_context::dummy();
     let mut manager = market_manager::new(&mut ctx);
 
-    manager.register_underlying(UNDERLYING_BTC);
+    manager.reg_un(UNDERLYING_BTC);
 
     assert_eq!(manager.stored_rows_for_testing(UNDERLYING_BTC), BUILTIN_CADENCE_COUNT);
     destroy(manager);
@@ -880,7 +880,7 @@ fun set_manager_window(
     cadence_id: u8,
     window_size: u64,
 ) {
-    manager.set_template_cadence_config(
+    manager.st_tcc(
         periods,
         UNDERLYING_BTC,
         cadence_id,

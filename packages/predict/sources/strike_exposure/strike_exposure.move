@@ -163,12 +163,12 @@ public(package) fun settlement_price(exposure: &StrikeExposure): u64 {
 }
 
 /// Return whether this exposure has entered its settled phase.
-public(package) fun is_settled(exposure: &StrikeExposure): bool {
+public(package) fun is_stl(exposure: &StrikeExposure): bool {
     exposure.settlement_price.is_some()
 }
 
 /// Return the recorded settlement price, or `none` while the exposure is live.
-public(package) fun try_settlement_price(exposure: &StrikeExposure): Option<u64> {
+public(package) fun try_sp(exposure: &StrikeExposure): Option<u64> {
     exposure.settlement_price
 }
 
@@ -176,8 +176,8 @@ public(package) fun try_settlement_price(exposure: &StrikeExposure): Option<u64>
 ///
 /// Live reserve is the settlement floor (max single-point payout) plus a
 /// configured fraction of the gap between summed and maximum point payout.
-public(package) fun payout_liability(exposure: &StrikeExposure): u64 {
-    if (exposure.is_settled()) {
+public(package) fun po_lb(exposure: &StrikeExposure): u64 {
+    if (exposure.is_stl()) {
         exposure.settled_payout_liability
     } else {
         let (max_payout, total_payout) = exposure.payout.rsv_terms();
@@ -228,16 +228,12 @@ public(package) fun dp_snp(exposure: &mut StrikeExposure, pins: &VecMap<u64, u64
 }
 
 /// Return one live order's full-close range value without consulting book state.
-public(package) fun live_order_value(
-    exposure: &StrikeExposure,
-    pricer: &Pricer,
-    order: &Order,
-): u64 {
+public(package) fun lo_val(exposure: &StrikeExposure, pricer: &Pricer, order: &Order): u64 {
     math::mul_down(exposure.ord_px(pricer, order).probability(), order.quantity())
 }
 
 /// Return one settled order's full terminal payout.
-public(package) fun settled_order_payout(exposure: &StrikeExposure, order: &Order): u64 {
+public(package) fun so_pay(exposure: &StrikeExposure, order: &Order): u64 {
     let settlement_price = exposure.settlement_price();
     if (
         range_codec::in_rng(
@@ -254,20 +250,20 @@ public(package) fun settled_order_payout(exposure: &StrikeExposure, order: &Orde
 }
 
 /// Return the backing-buffer lambda snapshotted for this exposure book.
-public(package) fun backing_buffer_lambda(exposure: &StrikeExposure): u64 {
-    exposure.config.backing_buffer_lambda()
+public(package) fun bb_lam(exposure: &StrikeExposure): u64 {
+    exposure.config.bb_lam()
 }
 
-public(package) fun expiry_fee_window_ms(exposure: &StrikeExposure): u64 {
-    exposure.config.expiry_fee_window_ms()
+public(package) fun efw_ms(exposure: &StrikeExposure): u64 {
+    exposure.config.efw_ms()
 }
 
-public(package) fun expiry_fee_max_multiplier(exposure: &StrikeExposure): u64 {
-    exposure.config.expiry_fee_max_multiplier()
+public(package) fun efm_ml(exposure: &StrikeExposure): u64 {
+    exposure.config.efm_ml()
 }
 
-public(package) fun inventory_impact_max_rate(exposure: &StrikeExposure): u64 {
-    exposure.config.inventory_impact_max_rate()
+public(package) fun iim_rt(exposure: &StrikeExposure): u64 {
+    exposure.config.iim_rt()
 }
 
 public(package) fun inventory_impact_scale(exposure: &StrikeExposure): u64 {
@@ -278,7 +274,7 @@ public(package) fun tick_size(exposure: &StrikeExposure): u64 {
     exposure.tick_size
 }
 
-public(package) fun admission_tick_size(exposure: &StrikeExposure): u64 {
+public(package) fun adm_ts(exposure: &StrikeExposure): u64 {
     exposure.admission_tick_size
 }
 
@@ -359,7 +355,7 @@ public(package) fun trading_fee(
 ): u64 {
     exposure
         .config
-        .trading_fee(
+        .tr_fee(
             expiry_ms,
             price,
             quantity,
@@ -376,7 +372,7 @@ public(package) fun fee_at(
     quantity: u64,
     now_ms: u64,
 ): u64 {
-    exposure.config.trading_fee(expiry_ms, price, quantity, now_ms)
+    exposure.config.tr_fee(expiry_ms, price, quantity, now_ms)
 }
 
 /// Return the deterministic inventory-impact potential for the current live
@@ -393,8 +389,8 @@ public(package) fun fee_at(
 public(package) fun impact_pot(exposure: &StrikeExposure): u64 {
     // Preserve the zero-rate kill switch through the post-trade backing check:
     // disabled markets do not perform a second payout-tree read here.
-    if (exposure.is_settled() || exposure.config.inventory_impact_max_rate() == 0) return 0;
-    exposure.pot_lb(exposure.payout_liability())
+    if (exposure.is_stl() || exposure.config.iim_rt() == 0) return 0;
+    exposure.pot_lb(exposure.po_lb())
 }
 
 /// Price one mint of `quantity` over `range` as the exact increase of the
@@ -411,7 +407,7 @@ public(package) fun impact_pot(exposure: &StrikeExposure): u64 {
 /// two arms therefore agree where they meet and neither falls, independently of
 /// `backing_buffer_lambda`, and the potential is nondecreasing in liability.
 public(package) fun mnt_im(exposure: &StrikeExposure, range: &MintRange, quantity: u64): u64 {
-    if (exposure.config.inventory_impact_max_rate() == 0 || quantity == 0) return 0;
+    if (exposure.config.iim_rt() == 0 || quantity == 0) return 0;
 
     let before = exposure.lb_of(range.max_payout, range.total_payout);
     let after = exposure.lb_of(
@@ -432,7 +428,7 @@ public(package) fun cl_imp(
     payout: u64,
 ): u64 {
     // Kill switch before the O(log n) range and complement reads.
-    if (exposure.config.inventory_impact_max_rate() == 0 || payout == 0) return 0;
+    if (exposure.config.iim_rt() == 0 || payout == 0) return 0;
 
     let (max_payout, total_payout) = exposure.payout.rsv_terms();
     // Every live order contributes its complete payout at every point in its
@@ -461,9 +457,7 @@ public(package) fun quote_mint_range(
     let price = exposure.admitted_range_price(pricer, lower_tick, higher_tick);
     exposure.config.assert_range_mint_probability_policy(&price);
     // Kill switch before the O(log n) range read.
-    let (max_payout, total_payout, range_max_payout) = if (
-        exposure.config.inventory_impact_max_rate() == 0
-    ) {
+    let (max_payout, total_payout, range_max_payout) = if (exposure.config.iim_rt() == 0) {
         (0, 0, 0)
     } else {
         let (max_payout, total_payout) = exposure.payout.rsv_terms();
@@ -783,7 +777,7 @@ public(package) fun apply_close(
 /// Release one order's full terminal payout from settled liability and return it.
 #[test_only]
 public(package) fun settle_close(exposure: &mut StrikeExposure, order: &Order): u64 {
-    let payout = exposure.settled_order_payout(order);
+    let payout = exposure.so_pay(order);
     // Settlement liability and individual payouts use the same integer quantity
     // atoms, so the subtraction is additive without rounding dust.
     exposure.settled_payout_liability = exposure.settled_payout_liability - payout;
@@ -795,8 +789,8 @@ public(package) fun settle_close(exposure: &mut StrikeExposure, order: &Order): 
 /// liability, or when the exposure is not settled yet. A losing order returns
 /// `some(0)`.
 public(package) fun trypay(exposure: &mut StrikeExposure, order: &Order): Option<u64> {
-    if (!exposure.is_settled()) return option::none();
-    let payout = exposure.settled_order_payout(order);
+    if (!exposure.is_stl()) return option::none();
+    let payout = exposure.so_pay(order);
     if (payout > exposure.settled_payout_liability) return option::none();
     exposure.settled_payout_liability = exposure.settled_payout_liability - payout;
     option::some(payout)
@@ -805,7 +799,7 @@ public(package) fun trypay(exposure: &mut StrikeExposure, order: &Order): Option
 /// Enter the settled phase by recording the terminal price and aggregate payout
 /// liability. The caller owns expiry and oracle validation.
 public(package) fun set_settled(exposure: &mut StrikeExposure, settlement_price: u64) {
-    if (exposure.is_settled()) return;
+    if (exposure.is_stl()) return;
 
     let settled_payout_liability = exposure.payout.lb_at(settlement_price, exposure.tick_size);
     exposure.settlement_price = option::some(settlement_price);
@@ -815,7 +809,7 @@ public(package) fun set_settled(exposure: &mut StrikeExposure, settlement_price:
 /// Set the reference fine-grid tick that can bypass coarser mint admission.
 /// Returns `true` only when this call records the tick for the first time.
 /// Repeated calls are idempotent for the same tick and abort for a different one.
-public(package) fun set_reference_tick(exposure: &mut StrikeExposure, tick: u64): bool {
+public(package) fun st_rft(exposure: &mut StrikeExposure, tick: u64): bool {
     assert!(tick > 0 && tick < constants::pos_inf_tick!(), EInvalidReferenceTick);
     if (exposure.reference_tick.is_some()) {
         assert!(*exposure.reference_tick.borrow() == tick, EReferenceTickAlreadySet);
@@ -869,7 +863,7 @@ fun admitted_range_price(
 
 fun pot_lb(exposure: &StrikeExposure, liability: u64): u64 {
     pmath::potential(
-        exposure.config.inventory_impact_max_rate(),
+        exposure.config.iim_rt(),
         exposure.inventory_impact_scale,
         liability,
     )
@@ -882,7 +876,7 @@ fun pot_lb(exposure: &StrikeExposure, liability: u64): u64 {
 fun lb_of(exposure: &StrikeExposure, max_payout: u64, total_payout: u64): u64 {
     // The point max is a subset-sum of the same non-negative per-order payouts.
     let gap = total_payout - max_payout;
-    max_payout + math::mul_down(exposure.config.backing_buffer_lambda(), gap)
+    max_payout + math::mul_down(exposure.config.bb_lam(), gap)
 }
 
 #[test_only]

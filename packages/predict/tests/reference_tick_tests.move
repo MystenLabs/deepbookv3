@@ -186,7 +186,7 @@ fun reference_tick_admits_up_and_down_ranges() {
     let (fx, pricer, mut harness) = setup_priced_harness();
 
     assert_reference_tick_is_off_admission_grid(ADMISSIBLE_OFF_GRID_REFERENCE_TICK);
-    harness.exposure.set_reference_tick(ADMISSIBLE_OFF_GRID_REFERENCE_TICK);
+    harness.exposure.st_rft(ADMISSIBLE_OFF_GRID_REFERENCE_TICK);
     let up_terms = harness
         .exposure
         .quote_mint_terms(
@@ -220,7 +220,7 @@ fun reference_tick_admits_up_and_down_ranges() {
 fun different_off_grid_tick_after_reference_tick_is_set_aborts() {
     let (_fx, pricer, mut harness) = setup_priced_harness();
 
-    harness.exposure.set_reference_tick(REFERENCE_TICK);
+    harness.exposure.st_rft(REFERENCE_TICK);
     let terms = harness
         .exposure
         .quote_mint_terms(

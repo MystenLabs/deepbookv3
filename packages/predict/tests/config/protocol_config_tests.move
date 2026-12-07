@@ -93,7 +93,7 @@ fun set_lp_request_limit_flush_attempts_during_valuation_aborts() {
     // moving it under a valuation in flight would change the drain policy between the
     // mark being frozen and the queues being drained against it.
     let (_scenario, _reg, mut config, admin_cap) = test_helpers::begin_registry_test();
-    config.begin_val();
+    config.bg_val();
     config.set_lp_request_limit_flush_attempts(
         &admin_cap,
         config_constants::max_lp_request_limit_flush_attempts!(),
@@ -122,7 +122,7 @@ fun set_max_lp_pool_value_during_valuation_aborts() {
     // The flush reads the cap mid-PTB and applies it to the supply pass; moving it
     // under a valuation in flight would change capacity after the mark was frozen.
     let (_scenario, _reg, mut config, admin_cap) = test_helpers::begin_registry_test();
-    config.begin_val();
+    config.bg_val();
     config.set_max_lp_pool_value(&admin_cap, config_constants::min_max_lp_pool_value!());
     abort 999
 }
@@ -242,7 +242,7 @@ fun set_no_trade_window_during_valuation_succeeds() {
     let (mut scenario, reg, mut config, admin_cap) = test_helpers::begin_registry_test();
     let clock = new_clock(&mut scenario);
 
-    config.begin_val();
+    config.bg_val();
     assert!(config.valuation_in_progress());
 
     config.set_no_trade_window_ms(&admin_cap, config_constants::max_no_trade_window_ms!(), &clock);
@@ -268,7 +268,7 @@ fun set_fee_incentive_subsidy_rate_during_valuation_succeeds() {
     let (mut scenario, reg, mut config, admin_cap) = test_helpers::begin_registry_test();
     let clock = new_clock(&mut scenario);
 
-    config.begin_val();
+    config.bg_val();
     config.set_fee_incentive_subsidy_rate(
         &admin_cap,
         config_constants::min_fee_incentive_subsidy_rate!(),
@@ -291,7 +291,7 @@ fun set_fee_incentive_allocation_rates_during_valuation_succeeds() {
     let (mut scenario, reg, mut config, admin_cap) = test_helpers::begin_registry_test();
     let clock = new_clock(&mut scenario);
 
-    config.begin_val();
+    config.bg_val();
     config.set_template_fee_incentive_lifetime_cap_rate(
         &admin_cap,
         config_constants::max_fee_incentive_lifetime_cap_rate!(),
@@ -319,7 +319,7 @@ fun set_use_pyth_spot_for_forward_during_valuation_aborts() {
     // the source change mid-valuation would mix two marks into one NAV.
     let (mut scenario, _reg, mut config, admin_cap) = test_helpers::begin_registry_test();
     let clock = new_clock(&mut scenario);
-    config.begin_val();
+    config.bg_val();
     config.set_use_pyth_spot_for_forward(&admin_cap, false, &clock);
     abort 999
 }
@@ -328,7 +328,7 @@ fun set_use_pyth_spot_for_forward_during_valuation_aborts() {
 fun set_pyth_spot_freshness_during_valuation_aborts() {
     let (mut scenario, _reg, mut config, admin_cap) = test_helpers::begin_registry_test();
     let clock = new_clock(&mut scenario);
-    config.begin_val();
+    config.bg_val();
     config.set_pyth_spot_freshness_ms(
         &admin_cap,
         config_constants::min_pyth_spot_freshness_ms!(),
@@ -341,7 +341,7 @@ fun set_pyth_spot_freshness_during_valuation_aborts() {
 fun set_block_scholes_price_freshness_during_valuation_aborts() {
     let (mut scenario, _reg, mut config, admin_cap) = test_helpers::begin_registry_test();
     let clock = new_clock(&mut scenario);
-    config.begin_val();
+    config.bg_val();
     config.set_block_scholes_price_freshness_ms(
         &admin_cap,
         config_constants::min_block_scholes_price_freshness_ms!(),
@@ -354,7 +354,7 @@ fun set_block_scholes_price_freshness_during_valuation_aborts() {
 fun set_block_scholes_svi_freshness_during_valuation_aborts() {
     let (mut scenario, _reg, mut config, admin_cap) = test_helpers::begin_registry_test();
     let clock = new_clock(&mut scenario);
-    config.begin_val();
+    config.bg_val();
     config.set_block_scholes_svi_freshness_ms(
         &admin_cap,
         config_constants::min_block_scholes_svi_freshness_ms!(),
@@ -366,7 +366,7 @@ fun set_block_scholes_svi_freshness_during_valuation_aborts() {
 #[test, expected_failure(abort_code = protocol_config::EValuationInProgress)]
 fun set_protocol_reserve_profit_share_during_valuation_aborts() {
     let (_scenario, _reg, mut config, admin_cap) = test_helpers::begin_registry_test();
-    config.begin_val();
+    config.bg_val();
     config.set_protocol_reserve_profit_share(
         &admin_cap,
         config_constants::min_protocol_reserve_profit_share!(),
@@ -418,7 +418,7 @@ fun max_valuation_window_above_the_ceiling_aborts() {
 fun set_max_valuation_window_during_valuation_aborts() {
     // `finish_flush` measures its deadline against a flush already in flight; moving the window under one would shift its finish cutoff after the fact.
     let (_scenario, _reg, mut config, admin_cap) = test_helpers::begin_registry_test();
-    config.begin_val();
+    config.bg_val();
     config.set_max_valuation_window_ms(
         &admin_cap,
         config_constants::min_max_valuation_window_ms!(),

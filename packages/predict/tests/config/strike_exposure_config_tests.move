@@ -56,12 +56,12 @@ fun new_shared_config(): (Scenario, AdminCap, ID, Clock) {
 fun new_config_seeds_default_market_economics() {
     let config = strike_exposure_config::new();
 
-    assert_eq!(config.backing_buffer_lambda(), DEFAULT_BACKING_BUFFER_LAMBDA);
+    assert_eq!(config.bb_lam(), DEFAULT_BACKING_BUFFER_LAMBDA);
     assert_eq!(config.base_fee(), DEFAULT_BASE_FEE);
     assert_eq!(config.min_fee(), DEFAULT_MIN_FEE);
     let price = range_test_helpers::range(FORWARD_STRIKE, constants::pos_inf!());
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::default_expiry_ms(),
             &price,
             test_constants::usdc_unit(),
@@ -144,7 +144,7 @@ fun trading_fee_at_probability_one_floors_at_min_fee() {
     // min fee; far from expiry the ramp multiplier is 1x, so one contract pays
     // the 0.022 USDC floor.
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::default_expiry_ms(),
             &price,
             test_constants::usdc_unit(),

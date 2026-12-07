@@ -81,7 +81,7 @@ public(package) fun new(ctx: &mut TxContext): Ledger {
     }
 }
 
-public(package) fun idle_balance(ledger: &Ledger): u64 {
+public(package) fun idl_bl(ledger: &Ledger): u64 {
     ledger.idle_balance.value()
 }
 
@@ -92,7 +92,7 @@ public(package) fun active_expiry_markets(ledger: &Ledger): vector<ID> {
 
 /// Count active markets whose expiry is still in the future and therefore need
 /// live NAV valuation rather than terminal settlement/sweep handling.
-public(package) fun active_live_expiry_count(ledger: &Ledger, now_ms: u64): u64 {
+public(package) fun alx_ct(ledger: &Ledger, now_ms: u64): u64 {
     ledger.active_expiry_markets.count!(|m| m.expiry_ms > now_ms)
 }
 

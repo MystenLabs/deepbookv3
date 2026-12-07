@@ -50,7 +50,7 @@ fun load_live_pricer_uses_rebound_feeds_for_existing_market() {
     fx.prepare_live_oracle_bundle(&mut oracle, test_constants::default_live_price());
     let pricer = fx.load_pricer_bundle(&oracle);
 
-    assert_eq!(pricer.expiry_market_id(), fx.expiry_id());
+    assert_eq!(pricer.em_id(), fx.expiry_id());
     oracle_fixture::return_oracle_bundle(oracle);
     fx.finish();
 }

@@ -214,7 +214,7 @@ fun try_quote_mint_range_samples_the_book_with_inventory_impact_off() {
     let terms_b = terms_b.destroy_some();
     assert_eq!(terms_b.inventory_impact_charge(), 0);
     exposure.allocate_mint_order(terms_b);
-    assert_eq!(exposure.payout_liability(), LIABILITY_A_B);
+    assert_eq!(exposure.po_lb(), LIABILITY_A_B);
     fixture::finish(fx, oracle, exposure);
 }
 

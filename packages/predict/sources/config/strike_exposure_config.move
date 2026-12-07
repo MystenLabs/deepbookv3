@@ -45,7 +45,7 @@ public struct StrikeExposureConfig has store {
 
 // === Public-Package Functions ===
 
-public(package) fun backing_buffer_lambda(config: &StrikeExposureConfig): u64 {
+public(package) fun bb_lam(config: &StrikeExposureConfig): u64 {
     config.backing_buffer_lambda
 }
 
@@ -65,21 +65,21 @@ public(package) fun mx_prb(config: &StrikeExposureConfig): u64 {
     config.max_entry_probability
 }
 
-public(package) fun expiry_fee_window_ms(config: &StrikeExposureConfig): u64 {
+public(package) fun efw_ms(config: &StrikeExposureConfig): u64 {
     config.expiry_fee_window_ms
 }
 
-public(package) fun expiry_fee_max_multiplier(config: &StrikeExposureConfig): u64 {
+public(package) fun efm_ml(config: &StrikeExposureConfig): u64 {
     config.expiry_fee_max_multiplier
 }
 
-public(package) fun inventory_impact_max_rate(config: &StrikeExposureConfig): u64 {
+public(package) fun iim_rt(config: &StrikeExposureConfig): u64 {
     config.inventory_impact_max_rate
 }
 
 /// Charge each finite boundary independently, including its floor and rounding.
 /// Infinite boundaries contribute no fee; a finite tail still pays the floor.
-public(package) fun trading_fee(
+public(package) fun tr_fee(
     config: &StrikeExposureConfig,
     expiry_ms: u64,
     price: &RangePrice,

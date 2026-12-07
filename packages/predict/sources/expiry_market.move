@@ -306,13 +306,13 @@ public fun settlement_price(market: &ExpiryMarket): u64 {
 /// Return whether terminal settlement has been recorded for this market.
 /// Public read for SDK/devInspect settlement-state checks.
 public fun is_settled(market: &ExpiryMarket): bool {
-    market.strike_exposure.is_settled()
+    market.strike_exposure.is_stl()
 }
 
 /// Return the recorded settlement price, or `none` while the market is live.
 /// Non-aborting companion to `settlement_price` for SDK/devInspect reads.
 public fun try_settlement_price(market: &ExpiryMarket): Option<u64> {
-    market.strike_exposure.try_settlement_price()
+    market.strike_exposure.try_sp()
 }
 
 /// Return expiry USDC custody for SDK and devInspect state reads.
@@ -333,23 +333,23 @@ public fun fee_incentive_balance(market: &ExpiryMarket): u64 {
 
 /// Return the snapshotted backing-buffer lambda for SDK and devInspect reads.
 public fun backing_buffer_lambda(market: &ExpiryMarket): u64 {
-    market.strike_exposure.backing_buffer_lambda()
+    market.strike_exposure.bb_lam()
 }
 
 /// Return the snapshotted fee-ramp window for SDK and devInspect reads.
 public fun expiry_fee_window_ms(market: &ExpiryMarket): u64 {
-    market.strike_exposure.expiry_fee_window_ms()
+    market.strike_exposure.efw_ms()
 }
 
 /// Return the snapshotted fee-ramp multiplier for SDK and devInspect reads.
 public fun expiry_fee_max_multiplier(market: &ExpiryMarket): u64 {
-    market.strike_exposure.expiry_fee_max_multiplier()
+    market.strike_exposure.efm_ml()
 }
 
 /// Return this market's immutable maximum marginal inventory-impact rate for SDK
 /// and devInspect state reads.
 public fun inventory_impact_max_rate(market: &ExpiryMarket): u64 {
-    market.strike_exposure.inventory_impact_max_rate()
+    market.strike_exposure.iim_rt()
 }
 
 /// Return the immutable USDC scale of this market's inventory-impact curve for
@@ -366,7 +366,7 @@ public fun tick_size(market: &ExpiryMarket): u64 {
 
 /// Return the admission-grid step for SDK and devInspect range construction.
 public fun admission_tick_size(market: &ExpiryMarket): u64 {
-    market.strike_exposure.admission_tick_size()
+    market.strike_exposure.adm_ts()
 }
 
 /// Return the admitted reference tick for SDK and devInspect range construction.
@@ -381,7 +381,7 @@ public fun reference_tick_source_timestamp_ms(market: &ExpiryMarket): u64 {
 
 /// Return payout reserve or settled liability for external accounting observability.
 public fun payout_liability(market: &ExpiryMarket): u64 {
-    market.strike_exposure.payout_liability()
+    market.strike_exposure.po_lb()
 }
 
 /// Return required expiry cash for external accounting observability.
@@ -451,7 +451,7 @@ public fun current_nav(market: &ExpiryMarket, pricer: &Pricer): u64 {
 public fun live_order_value(market: &ExpiryMarket, pricer: &Pricer, order_id: u256): u64 {
     market.chk_pricer(pricer);
     let order = order::from_id(order_id);
-    market.strike_exposure.live_order_value(pricer, &order)
+    market.strike_exposure.lo_val(pricer, &order)
 }
 
 /// Return one settled order's terminal payout. This function does not prove
@@ -460,7 +460,7 @@ public fun live_order_value(market: &ExpiryMarket, pricer: &Pricer, order_id: u2
 public fun settled_order_payout(market: &ExpiryMarket, order_id: u256): u64 {
     assert!(market.is_settled(), EMarketNotSettled);
     let order = order::from_id(order_id);
-    market.strike_exposure.settled_order_payout(&order)
+    market.strike_exposure.so_pay(&order)
 }
 
 /// Return the market mint-pause state for SDK and devInspect reads.
@@ -942,7 +942,7 @@ public fun set_reference_tick(
     let spot = spot.destroy_some();
     let tick_size = market.strike_exposure.tick_size();
     let tick = range_codec::grd_tk(spot, tick_size);
-    if (market.strike_exposure.set_reference_tick(tick)) {
+    if (market.strike_exposure.st_rft(tick)) {
         config_events::rf_set(
             market.id(),
             market.propbook_underlying_id,
@@ -1547,7 +1547,7 @@ public fun try_pay_settled(
     assert!(receipt.stage == constants::receipt_stage_open!(), EWrongStage);
     assert!(market.is_settled(), EMarketNotSettled);
     let order = order::from_id(receipt.order_id);
-    let payout = market.strike_exposure.settled_order_payout(&order);
+    let payout = market.strike_exposure.so_pay(&order);
     // Every check runs before `trypay` moves the liability, its own check
     // last, so a skip changes nothing.
     if (
@@ -1820,7 +1820,7 @@ fun chk_settled(market: &ExpiryMarket, config: &ProtocolConfig) {
 }
 
 fun chk_pricer(market: &ExpiryMarket, pricer: &Pricer) {
-    assert!(pricer.expiry_market_id() == market.id(), EWrongPricer);
+    assert!(pricer.em_id() == market.id(), EWrongPricer);
 }
 
 // --- Mint flow ---
@@ -2523,7 +2523,7 @@ fun adm_sl(
     assert!(reason == 0, EOrderFailsLimits);
     let cash_need = pmath::need_sell(
         close_quantity,
-        market.strike_exposure.backing_buffer_lambda(),
+        market.strike_exposure.bb_lam(),
     );
     let ledger = market.ldg_mt();
     ledger.waiting_cash_need = ledger.waiting_cash_need + cash_need;

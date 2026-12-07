@@ -2889,7 +2889,7 @@ public fun account_parts_mut(account: &mut AccountBundle): (&mut AccountWrapper,
 
 /// Engage the valuation lock on a bundled protocol config.
 public fun begin_val(bundle: &mut MarketBundle) {
-    bundle.config.begin_val();
+    bundle.config.bg_val();
 }
 
 /// Account balance through an account bundle.

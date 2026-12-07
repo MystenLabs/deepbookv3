@@ -285,7 +285,7 @@ public fun probability(price: &RangePrice): u64 {
 // === Public-Package Functions ===
 
 /// Return the expiry market this pricer was loaded for.
-public(package) fun expiry_market_id(pricer: &Pricer): ID {
+public(package) fun em_id(pricer: &Pricer): ID {
     pricer.expiry_market_id
 }
 
