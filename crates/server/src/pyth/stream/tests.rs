@@ -299,6 +299,19 @@ fn forwarded_client_ip_reads_second_from_last() {
     );
     // An unparseable client entry yields nothing rather than a guess.
     assert_eq!(parse(&["junk, 10.0.0.1"]), None);
+    // Any unreadable header value rejects the request: skipping it could drop
+    // the value the load balancer appended to and leave a client-supplied
+    // entry looking trusted.
+    let mut headers = HeaderMap::new();
+    headers.append(
+        "x-forwarded-for",
+        axum::http::HeaderValue::from_bytes(b"9.9.9.9, 10.0.0.1").unwrap(),
+    );
+    headers.append(
+        "x-forwarded-for",
+        axum::http::HeaderValue::from_bytes(b"sp\xffoofed, 1.2.3.4, 10.0.0.1").unwrap(),
+    );
+    assert_eq!(forwarded_client_ip(&headers), None);
 }
 
 #[tokio::test]

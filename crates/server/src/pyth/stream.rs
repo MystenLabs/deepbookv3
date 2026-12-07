@@ -458,15 +458,15 @@ impl Drop for Permit {
 /// Extracts the verified client address from `X-Forwarded-For`. The GCP load
 /// balancer appends the client IP and its own IP as the final two entries, so
 /// the second-from-last entry is trustworthy and everything before it is
-/// client-supplied noise. Returns `None` when the trusted pair is absent.
+/// client-supplied noise. Returns `None` when the trusted pair is absent, and
+/// when any header value is unreadable: skipping one could drop the value the
+/// load balancer appended to and leave a client-supplied entry looking
+/// trusted.
 fn forwarded_client_ip(headers: &HeaderMap) -> Option<std::net::IpAddr> {
-    let entries: Vec<&str> = headers
-        .get_all("x-forwarded-for")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .map(str::trim)
-        .collect();
+    let mut entries = Vec::new();
+    for value in headers.get_all("x-forwarded-for") {
+        entries.extend(value.to_str().ok()?.split(',').map(str::trim));
+    }
     entries[..entries.len().checked_sub(1)?]
         .last()?
         .parse()
