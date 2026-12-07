@@ -38,7 +38,7 @@ const EPoolValuationCapNotFound: u64 = 4;
 const EUnexpectedExpiry: u64 = 5;
 
 /// The band the unbanded creation entrypoints request: it narrows nothing, so the
-/// market keeps the template's band. Constants rather than literals and
+/// market keeps the band it copied, its underlying's own or the template's. Constants rather than literals and
 /// `std::u64::max_value!()`, which expand at each call site, to save package bytes.
 const OPEN_MIN_ENTRY_PROBABILITY: u64 = 0;
 const OPEN_MAX_ENTRY_PROBABILITY: u64 = 18_446_744_073_709_551_615;
@@ -374,11 +374,13 @@ public fun create_and_share_expiry_market_at(
 /// `create_and_share_expiry_market` with the new market's mint entry band narrowed
 /// to `[min_entry_probability, max_entry_probability]`, aborting unless the deployable
 /// expiry is `expected_expiry` when that is set. The other two creation entrypoints
-/// call this with `[0, u64::MAX]`, which keeps the template's band.
+/// call this with `[0, u64::MAX]`, which keeps the copied band: the underlying's own
+/// when it has a fee schedule (`protocol_config::set_underlying_fees`), otherwise the
+/// template's.
 ///
 /// The band can only tighten: each side keeps the tighter of the requested value and
-/// the template's, so a bound looser than the template leaves that side at the
-/// template's, and the call aborts when the two bands do not overlap. Like every
+/// the copied band's, so a looser bound leaves that side at the copied band's, and the
+/// call aborts when the two bands do not overlap. Like every
 /// snapshotted term, the band is fixed for the market's life, and `MarketCreated`
 /// reports it. A keeper uses this to admit fewer mints in markets open across a
 /// chosen window.
@@ -407,7 +409,7 @@ public fun create_and_share_expiry_market_with_band(
     // that cash as the idle it then was. The market joins the next flush's
     // snapshot. Gating here would gap a fast market cadence for as long as a
     // stalled flush holds the flag.
-    let mut strike_exposure_config = config.se_snp();
+    let mut strike_exposure_config = config.se_for(propbook_underlying_id);
     let (min_entry_probability, max_entry_probability) = strike_exposure_config.narrow(
         min_entry_probability,
         max_entry_probability,
@@ -426,6 +428,10 @@ public fun create_and_share_expiry_market_with_band(
     let max_expiry_allocation = deployable.mx_alc();
     let initial_expiry_cash = deployable.in_csh();
     let pool_vault_id = pool_vault.id();
+    let base_fee = strike_exposure_config.base_fee();
+    let min_fee = strike_exposure_config.min_fee();
+    let window_ms = strike_exposure_config.efw_ms();
+    let max_multiplier = strike_exposure_config.efm_ml();
     let expiry_market_id = expiry_market::create_and_share(
         config,
         strike_exposure_config,
@@ -448,6 +454,9 @@ public fun create_and_share_expiry_market_with_band(
     registry
         .market_manager
         .note_expiry(&periods, propbook_underlying_id, cadence_id, expiry, expiry_market_id);
+    // The fee terms and band come from the market's own snapshot. Backing-buffer lambda
+    // and the inventory-impact rate are never per underlying, so the template's are the
+    // market's. A term an underlying's schedule ever overrides must be passed like the fees.
     config_events::mk_new(
         expiry_market_id,
         pool_vault_id,
@@ -458,6 +467,10 @@ public fun create_and_share_expiry_market_with_band(
         max_expiry_allocation,
         initial_expiry_cash,
         config.se_tpl(),
+        base_fee,
+        min_fee,
+        window_ms,
+        max_multiplier,
         min_entry_probability,
         max_entry_probability,
     );

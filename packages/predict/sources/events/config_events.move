@@ -28,6 +28,19 @@ public struct FeeBandsUpdated has copy, drop, store {
     onchain_timestamp_ms: u64,
 }
 
+/// Emitted when one Propbook underlying's own fee schedule changes. `fees` is
+/// `[base_fee, min_fee, expiry_fee_window_ms, expiry_fee_max_multiplier,
+/// fee_incentive_subsidy_rate, min_entry_probability, max_entry_probability]` and
+/// `fee_bands` uses the `FeeBandsUpdated` layout.
+/// Both are empty when the schedule is removed and the underlying takes the template
+/// and the global subsidy rate again.
+public struct UnderlyingFeesUpdated has copy, drop, store {
+    propbook_underlying_id: u32,
+    fees: vector<u64>,
+    fee_bands: vector<u64>,
+    onchain_timestamp_ms: u64,
+}
+
 /// Emitted when live pricing policy changes.
 public struct PricingConfigUpdated has copy, drop, store {
     use_pyth_spot_for_forward: bool,
@@ -60,7 +73,8 @@ public struct NoTradeWindowUpdated has copy, drop, store {
     onchain_timestamp_ms: u64,
 }
 
-/// Emitted when the live fee-incentive subsidy rate changes, in FLOAT_SCALING.
+/// Emitted when the global fee-incentive subsidy rate changes, in FLOAT_SCALING. An
+/// underlying's own rate is reported in `UnderlyingFeesUpdated`.
 public struct FeeIncentiveSubsidyRateUpdated has copy, drop, store {
     fee_incentive_subsidy_rate: u64,
     onchain_timestamp_ms: u64,
@@ -120,8 +134,9 @@ public struct OrderFlowUpdated has copy, drop, store {
 }
 
 /// Emitted when a new expiry market is created, with its cadence terms and
-/// immutable expiry-policy snapshot. Fraction, fee, probability, and multiplier
-/// fields use FLOAT_SCALING; windows use milliseconds.
+/// immutable expiry-policy snapshot: the template, with its underlying's own fee
+/// terms and entry band when it has a fee schedule. Fraction, fee, probability, and
+/// multiplier fields use FLOAT_SCALING; windows use milliseconds.
 public struct MarketCreated has copy, drop, store {
     expiry_market_id: ID,
     pool_vault_id: ID,
@@ -139,8 +154,8 @@ public struct MarketCreated has copy, drop, store {
     backing_buffer_lambda: u64,
     base_fee: u64,
     min_fee: u64,
-    /// The market's own mint entry band: the template's, or narrower when the
-    /// lifecycle-cap holder narrowed it at creation.
+    /// The market's own mint entry band: its underlying's or the template's, or
+    /// narrower when the lifecycle-cap holder narrowed it at creation.
     min_entry_probability: u64,
     max_entry_probability: u64,
     expiry_fee_window_ms: u64,
@@ -270,6 +285,20 @@ public(package) fun bd_upd(bands: vector<u64>, onchain_timestamp_ms: u64) {
     event::emit(FeeBandsUpdated { bands, onchain_timestamp_ms });
 }
 
+public(package) fun uf_upd(
+    propbook_underlying_id: u32,
+    fees: vector<u64>,
+    fee_bands: vector<u64>,
+    onchain_timestamp_ms: u64,
+) {
+    event::emit(UnderlyingFeesUpdated {
+        propbook_underlying_id,
+        fees,
+        fee_bands,
+        onchain_timestamp_ms,
+    });
+}
+
 public(package) fun rt_upd(
     fee_incentive_live_target_rate: u64,
     fee_incentive_lifetime_cap_rate: u64,
@@ -314,6 +343,10 @@ public(package) fun mk_new(
     max_expiry_allocation: u64,
     initial_expiry_cash: u64,
     strike_exposure_config: &StrikeExposureConfig,
+    base_fee: u64,
+    min_fee: u64,
+    expiry_fee_window_ms: u64,
+    expiry_fee_max_multiplier: u64,
     min_entry_probability: u64,
     max_entry_probability: u64,
 ) {
@@ -327,12 +360,12 @@ public(package) fun mk_new(
         max_expiry_allocation,
         initial_expiry_cash,
         backing_buffer_lambda: strike_exposure_config.bb_lam(),
-        base_fee: strike_exposure_config.base_fee(),
-        min_fee: strike_exposure_config.min_fee(),
+        base_fee,
+        min_fee,
         min_entry_probability,
         max_entry_probability,
-        expiry_fee_window_ms: strike_exposure_config.efw_ms(),
-        expiry_fee_max_multiplier: strike_exposure_config.efm_ml(),
+        expiry_fee_window_ms,
+        expiry_fee_max_multiplier,
         inventory_impact_max_rate: strike_exposure_config.iim_rt(),
     });
 }

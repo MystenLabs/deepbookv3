@@ -472,7 +472,7 @@ public fun mint_paused(market: &ExpiryMarket): bool {
 /// fill at the clock, for SDK and devInspect previews. `exact_quantity` quotes
 /// `min_quantity` exactly; otherwise the largest quantity whose premium fits
 /// `max_premium`, at least `min_quantity`. No builder fee. The fee subsidy is
-/// the configured rate capped by the market's incentive balance, and
+/// the rate of the market's underlying capped by the market's incentive balance, and
 /// `penalty_fee` is always 0. Gated only on the pricer binding (`EWrongPricer`)
 /// and `now < expiry` (`EInvalidOrderTiming`). Aborts `EOrderFailsLimits` when
 /// the mint would be refused at the clock.
@@ -1294,7 +1294,8 @@ public fun admit_sell_with_builder<W: drop>(
 /// the `deepbook_predict_math` library builds, from a Pyth-verified Lazer
 /// update. Stores the spot, the envelope time (the tick the fill prices at),
 /// and the feed's generation time. For a mint it also reserves the fee subsidy,
-/// `min(subsidy_bound * fee_incentive_subsidy_rate, incentives left)`, records
+/// `min(subsidy_bound * rate, incentives left)` at the market's underlying's rate
+/// (`protocol_config::fee_incentive_subsidy_rate_for`), records
 /// the rate and amount, and returns the reservation for the companion to escrow
 /// with the order. A sell returns a zero balance.
 ///
@@ -1328,7 +1329,7 @@ public fun commit<W: drop>(
     receipt.tick_ms = price.envelope_us() / 1000;
     receipt.generation_us = price.generation_us();
     if (!is_mint) return balance::zero();
-    let rate = config.fee_incentive_subsidy_rate();
+    let rate = config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id);
     let amount = math::mul_down(receipt.subsidy_bound, rate).min(market
         .fee_incentive_balance
         .value());
@@ -1675,7 +1676,8 @@ public(package) fun free_settled(market: &mut ExpiryMarket): Balance<USDC> {
 /// Create and share a zero-cash expiry market for one Propbook underlying.
 ///
 /// The market stores the underlying, accounting/admission tick sizes, `strike_exposure_config`
-/// (the caller's snapshot of the template), and a copy of the fee-band template, and starts with
+/// (the caller's snapshot of the template, with the underlying's own fee terms when it has a fee
+/// schedule), and a copy of the underlying's fee bands or else the template's, and starts with
 /// zero expiry cash; it needs no live spot at creation (strikes are absolute ticks, so there is no
 /// grid to center). Current oracle bindings stay in Propbook and are resolved on every priced flow.
 public(package) fun create_and_share(
@@ -1691,7 +1693,7 @@ public(package) fun create_and_share(
 ): ID {
     let mut id = object::new(ctx);
     let expiry_market_id = id.to_inner();
-    config.bnd_to(&mut id);
+    config.bnd_to(propbook_underlying_id, &mut id);
     let market = ExpiryMarket {
         id,
         propbook_underlying_id,
@@ -1900,7 +1902,7 @@ fun quote_exact_cost_terms(
     let range = market.strike_exposure.quote_mint_range(pricer, lower_tick, higher_tick);
     let lot = constants::position_lot_size!();
     // Sampled once: the rate is a dynamic-field read that no probe should repeat.
-    let subsidy_rate = config.fee_incentive_subsidy_rate();
+    let subsidy_rate = config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id);
 
     let mut lo = 0;
     let mut hi = range.qty_pm(max_cost) / lot;
@@ -2006,7 +2008,7 @@ fun mint_with_terms(
     let quote = market.compute_mint_quote(
         &terms,
         penalty_amount,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         clock,
     );
     assert!(quote.all_in_cost <= max_cost, EMintCostAboveMax);
@@ -2623,7 +2625,7 @@ fun admit_gates(
 }
 
 /// The quote core behind the published mint previews, at tick `now` with the
-/// configured subsidy rate capped by the market's incentive balance.
+/// subsidy rate of the market's underlying capped by the market's incentive balance.
 fun q_now(
     market: &ExpiryMarket,
     config: &ProtocolConfig,
@@ -2651,7 +2653,7 @@ fun q_now(
         cost_cap,
         std::u64::max_value!(),
         bfee,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         market.fee_incentive_balance.value(),
         now,
     );
@@ -3467,7 +3469,7 @@ public fun quote_mint_for_testing(
     market.compute_mint_quote(
         &terms,
         penalty_fee,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         clock,
     )
 }
@@ -3504,7 +3506,7 @@ public fun quote_mint_for_account_for_testing(
     market.compute_mint_quote(
         &terms,
         penalty_fee,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         clock,
     )
 }
@@ -3540,7 +3542,7 @@ public fun quote_mint_exact_cost_for_account_for_testing(
     market.compute_mint_quote(
         &terms,
         penalty_fee,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         clock,
     )
 }

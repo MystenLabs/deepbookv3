@@ -3,7 +3,8 @@
 
 /// The fee-band template on `ProtocolConfig`: the admin setter's validation
 /// envelope, its `FeeBandsUpdated` post-state event, and the multiplier a market
-/// looks up in the copy it takes at creation (`bnd_to` then `bnd_ml`).
+/// looks up in the copy it takes at creation (`bnd_to` then `bnd_ml`), on an
+/// underlying without its own fee schedule (`underlying_fees_tests` covers one with).
 /// Bands are `[low, high)` over the contract price, in FLOAT_SCALING; a price
 /// outside every band gets 1x. `order_flow_tests` covers the fee a fill charges
 /// with it.
@@ -67,7 +68,7 @@ fun finish(scenario: Scenario, admin_cap: AdminCap, config: ProtocolConfig, cloc
 /// up there.
 fun mult_at(config: &ProtocolConfig, scenario: &mut Scenario, price: u64): u64 {
     let mut id = object::new(scenario.ctx());
-    config.bnd_to(&mut id);
+    config.bnd_to(test_constants::propbook_underlying_id(), &mut id);
     let mult = protocol_config::bnd_ml(&id, price);
     id.delete();
     mult
@@ -140,7 +141,7 @@ fun a_copy_keeps_the_template_it_was_taken_from() {
     let mut config = scenario.take_shared_by_id<ProtocolConfig>(config_id);
     set(&mut config, &admin_cap, vector[ZERO_PRICE, ONE_DOLLAR, TWO_X], &clock);
     let mut earlier = object::new(scenario.ctx());
-    config.bnd_to(&mut earlier);
+    config.bnd_to(test_constants::propbook_underlying_id(), &mut earlier);
     set(&mut config, &admin_cap, vector[ZERO_PRICE, ONE_DOLLAR, THREE_X], &clock);
     assert_eq!(protocol_config::bnd_ml(&earlier, FIFTY_CENTS), TWO_X);
     assert_eq!(mult_at(&config, &mut scenario, FIFTY_CENTS), THREE_X);

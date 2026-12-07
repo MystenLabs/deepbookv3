@@ -4,7 +4,8 @@
 /// Stored strike-exposure policy config.
 ///
 /// ProtocolConfig owns the current global template. Each StrikeExposure stores a
-/// snapshot initialized from that template, so later admin updates do not reprice
+/// snapshot initialized from that template, with its underlying's own fee terms and
+/// entry band when it has a fee schedule, so later admin updates do not reprice
 /// active markets. Fee policy lives here because fees consume prices but are not
 /// themselves contract probability.
 module deepbook_predict::strike_exposure_config;
@@ -154,6 +155,14 @@ public(package) fun assert_mint_admission(
     premium
 }
 
+/// Assert an entry band an admin sets in one call: each bound within its template
+/// setter's envelope, and the band non-empty.
+public(package) fun ck_ent(min_entry_probability: u64, max_entry_probability: u64) {
+    config_constants::ck_mnp(min_entry_probability);
+    config_constants::ck_mxp(max_entry_probability);
+    assert!(min_entry_probability < max_entry_probability, EInvalidEntryProbabilityBound);
+}
+
 public(package) fun new(): StrikeExposureConfig {
     StrikeExposureConfig {
         backing_buffer_lambda: config_constants::default_backing_buffer_lambda!(),
@@ -211,8 +220,9 @@ public(package) fun st_mxp(config: &mut StrikeExposureConfig, value: u64) {
 /// Narrow a new market's snapshot to the overlap of its entry band and
 /// `[min_entry_probability, max_entry_probability]`, and return the resulting
 /// `(min, max)` for the creation event. Each side keeps the tighter value, so a
-/// market can never be looser than the template it copied, and the band stays
-/// inside the template's validated envelope. Aborts when the overlap is empty.
+/// market can never be looser than the band it copied (its underlying's own, or the
+/// template's), and the band stays inside the setters' validated envelope. Aborts
+/// when the overlap is empty.
 public(package) fun narrow(
     config: &mut StrikeExposureConfig,
     min_entry_probability: u64,
@@ -239,6 +249,18 @@ public(package) fun st_mul(config: &mut StrikeExposureConfig, value: u64) {
 public(package) fun st_imp(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_imp(value);
     config.inventory_impact_max_rate = value;
+}
+
+/// Overwrite a creation snapshot's fee terms and entry band with an underlying's
+/// own, laid out as `protocol_config::UnderlyingFeesKey` documents. The admin setter
+/// already bounded every value, so a market's creation never aborts on them.
+public(package) fun st_tms(config: &mut StrikeExposureConfig, terms: &vector<u64>) {
+    config.base_fee = terms[0];
+    config.min_fee = terms[1];
+    config.expiry_fee_window_ms = terms[2];
+    config.expiry_fee_max_multiplier = terms[3];
+    config.min_entry_probability = terms[5];
+    config.max_entry_probability = terms[6];
 }
 
 /// Return one finite boundary's fee, rounding down so the trader keeps sub-unit dust:

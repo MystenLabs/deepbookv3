@@ -21,6 +21,12 @@ public(package) macro fun cutover_version(): u64 { 4 }
 /// like `cutover_version!()`.
 public(package) macro fun builder_fee_version(): u64 { 5 }
 
+/// The version floor at which per-underlying fee schedules open: the first version whose market
+/// creation reads an underlying's own fee terms and whose mints read its own subsidy rate. Every
+/// older version reads only the template and the global rate, so a schedule set while one can still
+/// run would apply to some creations and fills and not to others. Fixed, like `cutover_version!()`.
+public(package) macro fun underlying_fees_version(): u64 { 6 }
+
 // === Scaling ===
 
 /// Decimal exponent of `math::float_scaling!()` (i.e. `math::float_scaling!() == 10^9`).
