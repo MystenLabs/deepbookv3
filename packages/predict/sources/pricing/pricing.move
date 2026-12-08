@@ -284,23 +284,29 @@ public fun probability(price: &RangePrice): u64 {
 
 // === Public-Package Functions ===
 
+/// expiry_market_id
+///
 /// Return the expiry market this pricer was loaded for.
 public(package) fun em_id(pricer: &Pricer): ID {
     pricer.expiry_market_id
 }
 
+/// pyth_timestamp
 public(package) fun py_ts(pricer: &Pricer): u64 {
     pricer.pyth_spot_source_timestamp_ms
 }
 
+/// block_scholes_spot_timestamp
 public(package) fun bs_sts(pricer: &Pricer): u64 {
     pricer.block_scholes_spot_source_timestamp_ms
 }
 
+/// block_scholes_forward_timestamp
 public(package) fun bs_fts(pricer: &Pricer): u64 {
     pricer.block_scholes_forward_source_timestamp_ms
 }
 
+/// block_scholes_svi_timestamp
 public(package) fun bs_vts(pricer: &Pricer): u64 {
     pricer.block_scholes_svi_source_timestamp_ms
 }
@@ -445,6 +451,8 @@ public(package) fun pyth_source_id(snapshot: &VolSnapshot): u32 {
     snapshot.pyth_source_id
 }
 
+/// is_safe_spot
+///
 /// Whether a committed Pyth `spot` is pricing-safe: positive and at most
 /// Predict's ceiling, which keeps `pricer_at`'s re-anchored forward inside `u64`.
 public(package) fun sf_spt(spot: u64): bool {
@@ -503,6 +511,8 @@ public(package) fun try_up_price(pricer: &Pricer, strike: Strike): Option<u64> {
     price
 }
 
+/// try_range_price
+///
 /// Non-aborting `range_price`, under the same rule as `try_up_price`. An empty
 /// range (`lower >= higher`) is `none` too.
 public(package) fun try_rg(pricer: &Pricer, lower: Strike, higher: Strike): Option<RangePrice> {
@@ -559,6 +569,8 @@ public(package) fun exact_spot(
     }
 }
 
+/// block_scholes_spot_at
+///
 /// Validate the canonical Block Scholes value-store binding and read its exact spot at
 /// `source_timestamp_ms`. Missing, zero, and values outside Predict's settlement width remain
 /// unavailable so the permissionless settlement flow can retry without aborting.
@@ -606,6 +618,7 @@ fun chk_oracles(
     );
 }
 
+/// block_scholes_binding
 fun bs_bnd(propbook_registry: &OracleRegistry, propbook_underlying_id: u32): BlockScholesStorePair {
     let binding = propbook_registry.propbook_block_scholes_store_pair_for_underlying(
         propbook_underlying_id,
@@ -616,6 +629,7 @@ fun bs_bnd(propbook_registry: &OracleRegistry, propbook_underlying_id: u32): Blo
     binding.destroy_some()
 }
 
+/// check_pyth_feed
 fun ck_pyt(propbook_registry: &OracleRegistry, propbook_underlying_id: u32, pyth: &PythFeed) {
     assert!(
         propbook_registry
@@ -690,6 +704,8 @@ fun resolve_live(
     (snapshot, pricer, svi, precise)
 }
 
+/// read_inputs
+///
 /// Read and validate the live volatility inputs for `expiry`: the latest Block
 /// Scholes forward, the spot at that forward's exact source timestamp, and the SVI
 /// tuple. Each read must not have been written in this transaction (RP-24) and must
@@ -805,10 +821,13 @@ fun rd_inp(
     (snapshot, svi, precise)
 }
 
+/// check_oracle_not_written_in_transaction
 fun ck_ntx(writer_digest: &vector<u8>, ctx: &TxContext) {
     assert!(writer_digest != ctx.digest(), EOracleWrittenInThisTransaction);
 }
 
+/// own_svi
+///
 /// A snapshot's tuple with its own `a` and `b` at 1e18, exactly.
 fun ownsvi(snapshot: &VolSnapshot): PricingSVI {
     let scale = math::float_scaling!() as u128;
@@ -822,6 +841,8 @@ fun ownsvi(snapshot: &VolSnapshot): PricingSVI {
     }
 }
 
+/// svi_for
+///
 /// The tuple a fill prices `snapshot` with: its market's cached full-precision tuple for the
 /// snapshot's SVI source time when that tuple is the snapshot's whole calibration, its `a` and `b`
 /// rounding to the snapshot's and its `rho`, `m`, and `sigma` equal to them, and otherwise the
@@ -847,6 +868,8 @@ fun svifor(market_uid: &UID, snapshot: &VolSnapshot): PricingSVI {
     own
 }
 
+/// keep_svi
+///
 /// Record the full-precision tuple an admission read for `snapshot` under its SVI source time,
 /// creating the market's SVI cache on first use and evicting the oldest past capacity. A source
 /// time that arrives with a second, different tuple (an SVI model switch can bring two calibrations
@@ -879,6 +902,8 @@ fun narrow_input(value: u128, precise: bool): u64 {
     value as u64
 }
 
+/// pricer_of
+///
 /// Build a `Pricer` on `forward` from validated inputs, with the SVI rolled down to
 /// `priced_at_ms`. The live load prices at the clock and `pricer_at` at a committed
 /// tick, so both marks come from one assembly.
@@ -917,6 +942,7 @@ fun roll_svi(svi: &PricingSVI, expiry_ms: u64, priced_at_ms: u64, source_ms: u64
     rolled
 }
 
+/// is_fresh
 fun fresh(source_timestamp_ms: u64, max_age_ms: u64, clock: &Clock): bool {
     let now = clock.timestamp_ms();
     source_timestamp_ms > 0 && source_timestamp_ms <= now && now - source_timestamp_ms <= max_age_ms
@@ -958,6 +984,8 @@ fun var_ok(svi: &PricingSVI): bool {
     pmath::var_positive(svi.a_magnitude, svi.a_is_negative, svi.b, svi.rho, svi.sigma)
 }
 
+/// evaluate_range
+///
 /// Evaluate `range_price` without aborting: the boundary prices, or `none` with the
 /// abort code `range_price` raises for the first failed precondition. The code is
 /// meaningless alongside a price.
@@ -978,6 +1006,8 @@ fun ev_rng(pricer: &Pricer, lower: Strike, higher: Strike): (Option<RangePrice>,
     (option::some(RangePrice { lower_up, higher_up }), 0)
 }
 
+/// evaluate_up
+///
 /// Evaluate the adjusted UP digital for `strike` without aborting: the price, or
 /// `none` with the abort code `up_price` raises. The code is meaningless alongside
 /// a price. The infinite sentinels price before any surface check.

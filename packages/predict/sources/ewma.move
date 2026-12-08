@@ -95,6 +95,8 @@ public(package) fun update(
 
 // === Private Functions ===
 
+/// scaled_gas_price
+///
 /// Return the transaction gas price in FLOAT_SCALING.
 fun sc_gas(ctx: &TxContext): u64 {
     ctx.gas_price() * math::float_scaling!()

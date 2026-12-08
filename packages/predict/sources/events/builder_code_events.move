@@ -29,6 +29,7 @@ public struct BuilderFeesClaimed has copy, drop, store {
 
 // === Public-Package Functions ===
 
+/// emit_builder_code_created
 public(package) fun bc_new(builder_code_id: ID, owner: address, builder_code_index: u64) {
     event::emit(BuilderCodeCreated {
         builder_code_id,
@@ -37,6 +38,7 @@ public(package) fun bc_new(builder_code_id: ID, owner: address, builder_code_ind
     });
 }
 
+/// emit_builder_code_set
 public(package) fun cd_set(account_id: ID, owner: address, builder_code_id: Option<ID>) {
     event::emit(BuilderCodeSet {
         account_id,
@@ -45,6 +47,7 @@ public(package) fun cd_set(account_id: ID, owner: address, builder_code_id: Opti
     });
 }
 
+/// emit_builder_fees_claimed
 public(package) fun fe_out(builder_code_id: ID, owner: address, amount: u64) {
     event::emit(BuilderFeesClaimed {
         builder_code_id,

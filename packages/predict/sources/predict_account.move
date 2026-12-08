@@ -161,6 +161,7 @@ fun data(account: &Account): &PredictData {
     account.borrow_data<PredictApp, PredictData>()
 }
 
+/// predict_data_mut
 fun dat_mt(account: &mut Account, ctx: &mut TxContext): &mut PredictData {
     if (!account.has_data<PredictApp>()) {
         account.attach(permit<PredictApp>(), nw_dat(ctx));
@@ -168,6 +169,7 @@ fun dat_mt(account: &mut Account, ctx: &mut TxContext): &mut PredictData {
     account.borrow_data_mut<PredictApp, PredictData>(permit<PredictApp>())
 }
 
+/// new_predict_data
 fun nw_dat(ctx: &mut TxContext): PredictData {
     PredictData {
         positions: table::new(ctx),
@@ -175,6 +177,7 @@ fun nw_dat(ctx: &mut TxContext): PredictData {
     }
 }
 
+/// position_key
 fun pos_k(expiry_market_id: ID, order_id: u256): PositionKey {
     PositionKey { expiry_market_id, order_id }
 }
