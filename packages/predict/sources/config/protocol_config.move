@@ -1013,6 +1013,8 @@ public(package) fun se_snp(config: &ProtocolConfig): StrikeExposureConfig {
     strike_exposure_config::snapshot(&config.strike_exposure_template_config)
 }
 
+/// strike_exposure_snapshot_for_underlying
+///
 /// The template snapshot for a new market on `propbook_underlying_id`, with that
 /// underlying's own fee terms and entry band in place of the template's when it has
 /// them.
@@ -1249,6 +1251,7 @@ fun rt_upd(config: &ProtocolConfig, clock: &Clock) {
     );
 }
 
+/// put_underlying_fees
 fun put_uf(
     config: &mut ProtocolConfig,
     propbook_underlying_id: u32,

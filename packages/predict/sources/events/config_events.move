@@ -288,6 +288,7 @@ public(package) fun bd_upd(bands: vector<u64>, onchain_timestamp_ms: u64) {
     event::emit(FeeBandsUpdated { bands, onchain_timestamp_ms });
 }
 
+/// emit_underlying_fees_updated
 public(package) fun uf_upd(
     propbook_underlying_id: u32,
     fees: vector<u64>,

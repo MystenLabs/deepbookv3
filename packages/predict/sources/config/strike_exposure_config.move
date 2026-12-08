@@ -167,6 +167,8 @@ public(package) fun assert_mint_admission(
     premium
 }
 
+/// check_entry_band
+///
 /// Assert an entry band an admin sets in one call: each bound within its template
 /// setter's envelope, and the band non-empty.
 public(package) fun ck_ent(min_entry_probability: u64, max_entry_probability: u64) {
@@ -271,6 +273,8 @@ public(package) fun st_imp(config: &mut StrikeExposureConfig, value: u64) {
     config.inventory_impact_max_rate = value;
 }
 
+/// set_underlying_fee_terms
+///
 /// Overwrite a creation snapshot's fee terms and entry band with an underlying's
 /// own, laid out as `protocol_config::UnderlyingFeesKey` documents. The admin setter
 /// already bounded every value, so a market's creation never aborts on them.
