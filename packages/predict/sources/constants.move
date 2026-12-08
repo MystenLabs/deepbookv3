@@ -8,7 +8,7 @@ module deepbook_predict::constants;
 // === Package Versioning ===
 
 /// Returns the package version compared against `ProtocolConfig.version_watermark` by version-gated entrypoints.
-public macro fun current_version(): u64 { 5 }
+public macro fun current_version(): u64 { 6 }
 
 /// The version floor at which queued placement opens: the delayed-execution cutover, the first
 /// version that retires every package without the order flow. Fixed, so a later upgrade's own
@@ -20,6 +20,12 @@ public(package) macro fun cutover_version(): u64 { 4 }
 /// the receipt's builder code instead, so a builder order must never be fillable by one. Fixed,
 /// like `cutover_version!()`.
 public(package) macro fun builder_fee_version(): u64 { 5 }
+
+/// The version floor at which per-underlying fee schedules open: the first version whose market
+/// creation reads an underlying's own fee terms and whose mints read its own subsidy rate. Every
+/// older version reads only the template and the global rate, so a schedule set while one can still
+/// run would apply to some creations and fills and not to others. Fixed, like `cutover_version!()`.
+public(package) macro fun underlying_fees_version(): u64 { 6 }
 
 // === Scaling ===
 

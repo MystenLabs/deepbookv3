@@ -30,11 +30,13 @@ public(package) fun value(strike: Strike): u64 {
     strike.0
 }
 
-public(package) fun is_ninf(strike: Strike): bool {
+/// is_negative_infinity
+public(package) fun isninf(strike: Strike): bool {
     strike.0 == constants::neg_inf!()
 }
 
-public(package) fun is_pinf(strike: Strike): bool {
+/// is_positive_infinity
+public(package) fun ispinf(strike: Strike): bool {
     strike.0 == constants::pos_inf!()
 }
 
@@ -56,16 +58,20 @@ public(package) fun limit_tick(settlement: u64, tick_size: u64): u64 {
     settlement.div_ceil(tick_size)
 }
 
+/// grid_tick
+///
 /// Tick whose grid interval contains a raw spot (floor). Rounds the opposite way
 /// from `limit_tick`: the prefix threshold is a strict-inequality boundary
 /// and rounds up; the grid snap places a spot on the fine grid and rounds down.
-public(package) fun grid_tick(spot: u64, tick_size: u64): u64 {
+public(package) fun grd_tk(spot: u64, tick_size: u64): u64 {
     spot / tick_size
 }
 
+/// in_range
+///
 /// Return whether a positive normalized settlement lies in `(lower, higher]`,
 /// using the same rounded-up boundary as the aggregate settlement prefix.
-public(package) fun in_range(
+public(package) fun in_rng(
     lower_tick: u64,
     higher_tick: u64,
     settlement: u64,

@@ -110,13 +110,16 @@ public struct LiveCloseTerms has drop {
     inventory_impact_rebate: u64,
 }
 
-public(package) fun range_px(range: &MintRange): &RangePrice {
+/// range_price
+public(package) fun rng_px(range: &MintRange): &RangePrice {
     &range.price
 }
 
+/// range_premium
+///
 /// Premium for minting `quantity` over `range`: the expression mint admission
 /// charges, without admission's policy asserts, for quantity searches.
-public(package) fun range_prem(range: &MintRange, quantity: u64): u64 {
+public(package) fun rng_pm(range: &MintRange, quantity: u64): u64 {
     math::mul_down(range.price.probability(), quantity)
 }
 
@@ -137,15 +140,18 @@ public(package) fun inventory_impact_charge(terms: &MintTerms): u64 {
     terms.inventory_impact_charge
 }
 
-public(package) fun mint_px(terms: &MintTerms): &RangePrice {
+/// mint_price
+public(package) fun mnt_px(terms: &MintTerms): &RangePrice {
     &terms.price
 }
 
-public(package) fun rdm_amt(terms: &LiveCloseTerms): u64 {
+/// redeem_amount
+public(package) fun rdmamt(terms: &LiveCloseTerms): u64 {
     terms.redeem_amount
 }
 
-public(package) fun close_prob(terms: &LiveCloseTerms): u64 {
+/// close_probability
+public(package) fun cl_prb(terms: &LiveCloseTerms): u64 {
     terms.price.probability()
 }
 
@@ -153,7 +159,8 @@ public(package) fun rebate(terms: &LiveCloseTerms): u64 {
     terms.inventory_impact_rebate
 }
 
-public(package) fun close_px(terms: &LiveCloseTerms): &RangePrice {
+/// close_price
+public(package) fun cl_px(terms: &LiveCloseTerms): &RangePrice {
     &terms.price
 }
 
@@ -162,26 +169,32 @@ public(package) fun settlement_price(exposure: &StrikeExposure): u64 {
     exposure.settlement_price.destroy_some()
 }
 
+/// is_settled
+///
 /// Return whether this exposure has entered its settled phase.
-public(package) fun is_settled(exposure: &StrikeExposure): bool {
+public(package) fun is_stl(exposure: &StrikeExposure): bool {
     exposure.settlement_price.is_some()
 }
 
+/// try_settlement_price
+///
 /// Return the recorded settlement price, or `none` while the exposure is live.
-public(package) fun try_settlement_price(exposure: &StrikeExposure): Option<u64> {
+public(package) fun try_sp(exposure: &StrikeExposure): Option<u64> {
     exposure.settlement_price
 }
 
+/// payout_liability
+///
 /// Return the buffered live reserve or remaining settled payout liability.
 ///
 /// Live reserve is the settlement floor (max single-point payout) plus a
 /// configured fraction of the gap between summed and maximum point payout.
-public(package) fun payout_liability(exposure: &StrikeExposure): u64 {
-    if (exposure.is_settled()) {
+public(package) fun po_lb(exposure: &StrikeExposure): u64 {
+    if (exposure.is_stl()) {
         exposure.settled_payout_liability
     } else {
         let (max_payout, total_payout) = exposure.payout.rsv_terms();
-        exposure.liab_of(max_payout, total_payout)
+        exposure.lb_of(max_payout, total_payout)
     }
 }
 
@@ -211,36 +224,42 @@ public(package) fun frozen_liab(
     exposure.payout.walk_frozen(pricer, exposure.tick_size, snapshot_seq)
 }
 
+/// start_snapshot
+///
 /// Begin holding generation `snapshot_seq`'s book snapshot for the frozen walk.
-public(package) fun start_snap(exposure: &mut StrikeExposure, snapshot_seq: u64) {
+public(package) fun st_snp(exposure: &mut StrikeExposure, snapshot_seq: u64) {
     exposure.payout.snap_on(snapshot_seq);
 }
 
+/// stop_snapshot
+///
 /// Discard a stale (aborted-flush) snapshot without walking the tree.
-public(package) fun stop_snap(exposure: &mut StrikeExposure) {
-    exposure.payout.snap_off();
+public(package) fun sp_snp(exposure: &mut StrikeExposure) {
+    exposure.payout.snp_of();
 }
 
+/// drop_snapshot
+///
 /// Consume the snapshot after its frozen walk was read, removing retained husks
 /// that no waiting order pins.
-public(package) fun drop_snap(exposure: &mut StrikeExposure, pins: &VecMap<u64, u64>) {
+public(package) fun dp_snp(exposure: &mut StrikeExposure, pins: &VecMap<u64, u64>) {
     exposure.payout.snap_done(pins);
 }
 
+/// live_order_value
+///
 /// Return one live order's full-close range value without consulting book state.
-public(package) fun live_order_value(
-    exposure: &StrikeExposure,
-    pricer: &Pricer,
-    order: &Order,
-): u64 {
-    math::mul_down(exposure.order_px(pricer, order).probability(), order.quantity())
+public(package) fun lo_val(exposure: &StrikeExposure, pricer: &Pricer, order: &Order): u64 {
+    math::mul_down(exposure.ord_px(pricer, order).probability(), order.quantity())
 }
 
+/// settled_order_payout
+///
 /// Return one settled order's full terminal payout.
-public(package) fun settled_order_payout(exposure: &StrikeExposure, order: &Order): u64 {
+public(package) fun so_pay(exposure: &StrikeExposure, order: &Order): u64 {
     let settlement_price = exposure.settlement_price();
     if (
-        range_codec::in_range(
+        range_codec::in_rng(
             order.lower_tick(),
             order.higher_tick(),
             settlement_price,
@@ -253,21 +272,26 @@ public(package) fun settled_order_payout(exposure: &StrikeExposure, order: &Orde
     }
 }
 
+/// backing_buffer_lambda
+///
 /// Return the backing-buffer lambda snapshotted for this exposure book.
-public(package) fun backing_buffer_lambda(exposure: &StrikeExposure): u64 {
-    exposure.config.backing_buffer_lambda()
+public(package) fun bb_lam(exposure: &StrikeExposure): u64 {
+    exposure.config.bb_lam()
 }
 
-public(package) fun expiry_fee_window_ms(exposure: &StrikeExposure): u64 {
-    exposure.config.expiry_fee_window_ms()
+/// expiry_fee_window_ms
+public(package) fun efw_ms(exposure: &StrikeExposure): u64 {
+    exposure.config.efw_ms()
 }
 
-public(package) fun expiry_fee_max_multiplier(exposure: &StrikeExposure): u64 {
-    exposure.config.expiry_fee_max_multiplier()
+/// expiry_fee_max_multiplier
+public(package) fun efm_ml(exposure: &StrikeExposure): u64 {
+    exposure.config.efm_ml()
 }
 
-public(package) fun inventory_impact_max_rate(exposure: &StrikeExposure): u64 {
-    exposure.config.inventory_impact_max_rate()
+/// inventory_impact_max_rate
+public(package) fun iim_rt(exposure: &StrikeExposure): u64 {
+    exposure.config.iim_rt()
 }
 
 public(package) fun inventory_impact_scale(exposure: &StrikeExposure): u64 {
@@ -278,7 +302,8 @@ public(package) fun tick_size(exposure: &StrikeExposure): u64 {
     exposure.tick_size
 }
 
-public(package) fun admission_tick_size(exposure: &StrikeExposure): u64 {
+/// admission_tick_size
+public(package) fun adm_ts(exposure: &StrikeExposure): u64 {
     exposure.admission_tick_size
 }
 
@@ -290,51 +315,57 @@ public(package) fun reference_tick(exposure: &StrikeExposure): Option<u64> {
     exposure.reference_tick
 }
 
+/// tree_nodes
+///
 /// Return the payout tree's node count, pinned zero nodes included.
-public(package) fun tree_nodes(exposure: &StrikeExposure): u64 {
+public(package) fun tr_nds(exposure: &StrikeExposure): u64 {
     exposure.payout.node_count()
 }
 
+/// min_entry_probability
+///
 /// Return the snapshotted minimum entry probability. A queued mint's cash need
 /// is bounded with it, since every fill pays at least this per contract.
-public(package) fun min_prob(exposure: &StrikeExposure): u64 {
-    exposure.config.min_prob()
+public(package) fun mn_prb(exposure: &StrikeExposure): u64 {
+    exposure.config.mn_prb()
 }
 
+/// nodes_exist
+///
 /// Whether both finite boundaries of a mint range already exist as tree nodes.
-public(package) fun nodes_exist(
-    exposure: &StrikeExposure,
-    lower_tick: u64,
-    higher_tick: u64,
-): bool {
-    exposure.payout.has_nodes(lower_tick, higher_tick)
+public(package) fun nds_ex(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64): bool {
+    exposure.payout.has_ns(lower_tick, higher_tick)
 }
 
+/// liability_after_mint
+///
 /// Payout liability after a prospective mint of `quantity` over `range`, from
 /// the pre-mint book reads the range sampled. Resolve's no-cash check compares
 /// it before anything moves; on a live exposure it equals what
 /// `payout_liability` (and so `chk_backed`) reads after
-/// `allocate` applies the same terms to the same book.
+/// `alloc` applies the same terms to the same book.
 ///
-/// `range` must come from `try_rng`, which always samples the
+/// `range` must come from `tryrng`, which always samples the
 /// reads. `quote_mint_range` skips them while inventory impact is off, and its
 /// zeros would understate the result. The point max after the mint is the
 /// larger of the old max and the candidate's own range peak plus `quantity`,
 /// since only points inside the range move.
-public(package) fun liab_add(exposure: &StrikeExposure, range: &MintRange, quantity: u64): u64 {
-    exposure.liab_of(
+public(package) fun lb_add(exposure: &StrikeExposure, range: &MintRange, quantity: u64): u64 {
+    exposure.lb_of(
         range.max_payout.max(range.range_max_payout + quantity),
         range.total_payout + quantity,
     )
 }
 
+/// liability_after_close
+///
 /// Payout liability after a prospective live close of `close_quantity` over
 /// `(lower_tick, higher_tick]`: on a live exposure, what `payout_liability`
 /// reads after `apply_close` removes it. Every point inside the range
 /// drops by `close_quantity` and every point outside keeps its payout, so the
 /// new point max is the larger of the lowered range peak and the complement
 /// peak. The closing order is in the book, so neither subtraction can underflow.
-public(package) fun liab_sub(
+public(package) fun lb_sub(
     exposure: &StrikeExposure,
     lower_tick: u64,
     higher_tick: u64,
@@ -342,8 +373,8 @@ public(package) fun liab_sub(
 ): u64 {
     let (_, total_payout) = exposure.payout.rsv_terms();
     let range_max = exposure.payout.range_max(lower_tick, higher_tick);
-    let complement_max = exposure.payout.out_max(lower_tick, higher_tick);
-    exposure.liab_of(
+    let complement_max = exposure.payout.outmax(lower_tick, higher_tick);
+    exposure.lb_of(
         (range_max - close_quantity).max(complement_max),
         total_payout - close_quantity,
     )
@@ -363,7 +394,7 @@ public(package) fun trading_fee(
 ): u64 {
     exposure
         .config
-        .trading_fee(
+        .tr_fee(
             expiry_ms,
             price,
             quantity,
@@ -380,7 +411,7 @@ public(package) fun fee_at(
     quantity: u64,
     now_ms: u64,
 ): u64 {
-    exposure.config.trading_fee(expiry_ms, price, quantity, now_ms)
+    exposure.config.tr_fee(expiry_ms, price, quantity, now_ms)
 }
 
 /// Return the deterministic inventory-impact potential for the current live
@@ -397,14 +428,16 @@ public(package) fun fee_at(
 public(package) fun impact_pot(exposure: &StrikeExposure): u64 {
     // Preserve the zero-rate kill switch through the post-trade backing check:
     // disabled markets do not perform a second payout-tree read here.
-    if (exposure.is_settled() || exposure.config.inventory_impact_max_rate() == 0) return 0;
-    exposure.pot_for_liab(exposure.payout_liability())
+    if (exposure.is_stl() || exposure.config.iim_rt() == 0) return 0;
+    exposure.pot_lb(exposure.po_lb())
 }
 
+/// mint_impact
+///
 /// Price one mint of `quantity` over `range` as the exact increase of the
 /// book-level potential, evaluated against the pre-mint book terms `range`
 /// sampled. Live closes are rebated the exact decrease of the same potential
-/// (`close_impact`); using one state function for every range makes
+/// (`cl_imp`); using one state function for every range makes
 /// all closed inventory cycles sum to zero before ordinary trading fees.
 ///
 /// Nondecreasing in `quantity`, which is what lets a budget search binary-search
@@ -414,42 +447,44 @@ public(package) fun impact_pot(exposure: &StrikeExposure): u64 {
 /// switch `q = M - R` both arms evaluate to `M + lambda * (T - R)` exactly. The
 /// two arms therefore agree where they meet and neither falls, independently of
 /// `backing_buffer_lambda`, and the potential is nondecreasing in liability.
-public(package) fun mint_imp(exposure: &StrikeExposure, range: &MintRange, quantity: u64): u64 {
-    if (exposure.config.inventory_impact_max_rate() == 0 || quantity == 0) return 0;
+public(package) fun mnt_im(exposure: &StrikeExposure, range: &MintRange, quantity: u64): u64 {
+    if (exposure.config.iim_rt() == 0 || quantity == 0) return 0;
 
-    let before = exposure.liab_of(range.max_payout, range.total_payout);
-    let after = exposure.liab_of(
+    let before = exposure.lb_of(range.max_payout, range.total_payout);
+    let after = exposure.lb_of(
         range.max_payout.max(range.range_max_payout + quantity),
         range.total_payout + quantity,
     );
-    exposure.pot_for_liab(after)
-        - exposure.pot_for_liab(before)
+    exposure.pot_lb(after)
+        - exposure.pot_lb(before)
 }
 
+/// close_impact
+///
 /// Price one live close of `payout` over `(lower_tick, higher_tick]` as the exact
 /// decrease of the book-level potential mints are charged against
-/// (`mint_imp`).
-public(package) fun close_impact(
+/// (`mnt_im`).
+public(package) fun cl_imp(
     exposure: &StrikeExposure,
     lower_tick: u64,
     higher_tick: u64,
     payout: u64,
 ): u64 {
     // Kill switch before the O(log n) range and complement reads.
-    if (exposure.config.inventory_impact_max_rate() == 0 || payout == 0) return 0;
+    if (exposure.config.iim_rt() == 0 || payout == 0) return 0;
 
     let (max_payout, total_payout) = exposure.payout.rsv_terms();
     // Every live order contributes its complete payout at every point in its
     // range, so the pre-close range maximum is at least `payout`.
     let range_max = exposure.payout.range_max(lower_tick, higher_tick);
-    let complement_max = exposure.payout.out_max(lower_tick, higher_tick);
-    let before = exposure.liab_of(max_payout, total_payout);
-    let after = exposure.liab_of(
+    let complement_max = exposure.payout.outmax(lower_tick, higher_tick);
+    let before = exposure.lb_of(max_payout, total_payout);
+    let after = exposure.lb_of(
         (range_max - payout).max(complement_max),
         total_payout - payout,
     );
-    exposure.pot_for_liab(before)
-        - exposure.pot_for_liab(after)
+    exposure.pot_lb(before)
+        - exposure.pot_lb(after)
 }
 
 /// Price a mint range, apply the entry-probability policy, and sample the pre-mint
@@ -465,9 +500,7 @@ public(package) fun quote_mint_range(
     let price = exposure.admitted_range_price(pricer, lower_tick, higher_tick);
     exposure.config.assert_range_mint_probability_policy(&price);
     // Kill switch before the O(log n) range read.
-    let (max_payout, total_payout, range_max_payout) = if (
-        exposure.config.inventory_impact_max_rate() == 0
-    ) {
+    let (max_payout, total_payout, range_max_payout) = if (exposure.config.iim_rt() == 0) {
         (0, 0, 0)
     } else {
         let (max_payout, total_payout) = exposure.payout.rsv_terms();
@@ -484,6 +517,8 @@ public(package) fun quote_mint_range(
     }
 }
 
+/// try_mint_range
+///
 /// Non-aborting `quote_mint_range`: `none` when the range cannot be priced or
 /// fails the entry-probability policy. Always samples the pre-mint book reads,
 /// even with inventory impact off, because resolve's no-cash check needs them.
@@ -491,23 +526,22 @@ public(package) fun quote_mint_range(
 /// `none` covers every input `quote_mint_range` aborts on (an off-grid tick, a
 /// strike the pricer cannot price, the entry band) and also a tick pair no
 /// order can encode, which would otherwise abort later at allocation.
-public(package) fun try_rng(
+public(package) fun tryrng(
     exposure: &StrikeExposure,
     pricer: &Pricer,
     lower_tick: u64,
     higher_tick: u64,
 ): Option<MintRange> {
-    if (
-        !valid_range(lower_tick, higher_tick)
-            || !exposure.is_admitted(lower_tick, higher_tick)
-    ) return option::none();
-    let price = pricer.try_range(
+    if (!vl_rng(lower_tick, higher_tick)
+            || !exposure.is_adm(lower_tick, higher_tick))
+        return option::none();
+    let price = pricer.try_rg(
         range_codec::strike_from_tick(lower_tick, exposure.tick_size),
         range_codec::strike_from_tick(higher_tick, exposure.tick_size),
     );
     if (price.is_none()) return option::none();
     let price = price.destroy_some();
-    if (!exposure.config.range_ok(&price)) return option::none();
+    if (!exposure.config.rng_ok(&price)) return option::none();
 
     let (max_payout, total_payout) = exposure.payout.rsv_terms();
     option::some(MintRange {
@@ -521,6 +555,8 @@ public(package) fun try_rng(
     })
 }
 
+/// try_mint_terms
+///
 /// Non-aborting `mint_terms`. Returns the terms and `0`, or `none` and the
 /// refund reason: `1` (limits: zero, below `min_quantity`, or not an encodable
 /// lot quantity) or `2` (admission: probability band or minimum premium).
@@ -529,26 +565,26 @@ public(package) fun try_rng(
 /// first, so a zero size reports `1` even though `mint_terms` would hit the
 /// premium floor before its quantity check. A range quoted on another exposure
 /// still aborts `ETermsExposureMismatch`: that is a caller bug, not a tick input.
-public(package) fun try_terms(
+public(package) fun try_tm(
     exposure: &StrikeExposure,
     range: MintRange,
     quantity: u64,
     min_quantity: u64,
 ): (Option<MintTerms>, u8) {
     assert!(range.expiry_market_id == exposure.expiry_market_id, ETermsExposureMismatch);
-    if (quantity < min_quantity || !valid_qty(quantity)) {
+    if (quantity < min_quantity || !vl_qty(quantity)) {
         return (option::none(), constants::fill_reason_limits!())
     };
     let entry_probability = range.price.probability();
     let premium = math::mul_down(entry_probability, quantity);
     if (
-        !exposure.config.prob_ok(entry_probability)
+        !exposure.config.prb_ok(entry_probability)
             || premium < constants::min_premium!()
     ) {
         return (option::none(), constants::fill_reason_admission!())
     };
 
-    let inventory_impact_charge = exposure.mint_imp(&range, quantity);
+    let inventory_impact_charge = exposure.mnt_im(&range, quantity);
     let MintRange { expiry_market_id, lower_tick, higher_tick, price, .. } = range;
     let terms = MintTerms {
         expiry_market_id,
@@ -562,8 +598,8 @@ public(package) fun try_terms(
     (option::some(terms), 0)
 }
 
-/// Non-aborting `quote_mint_terms`: `try_rng`, then sizing, then
-/// `try_terms`, with the same reason codes. A range that cannot be quoted
+/// Non-aborting `quote_mint_terms`: `tryrng`, then sizing, then
+/// `try_tm`, with the same reason codes. A range that cannot be quoted
 /// reports `2`; a budget too small for one lot sizes to zero and reports `1`.
 #[test_only]
 public(package) fun try_quote_mint_terms(
@@ -575,22 +611,24 @@ public(package) fun try_quote_mint_terms(
     min_quantity: u64,
     exact_quantity: bool,
 ): (Option<MintTerms>, u8) {
-    let range = exposure.try_rng(pricer, lower_tick, higher_tick);
+    let range = exposure.tryrng(pricer, lower_tick, higher_tick);
     if (range.is_none()) return (option::none(), constants::fill_reason_admission!());
     let range = range.destroy_some();
     let quantity = if (exact_quantity) {
         min_quantity
     } else {
-        range.qty_prem(max_premium)
+        range.qty_pm(max_premium)
     };
-    exposure.try_terms(range, quantity, min_quantity)
+    exposure.try_tm(range, quantity, min_quantity)
 }
 
+/// quantity_for_premium
+///
 /// Return the largest lot-rounded quantity whose premium over `range` fits
 /// `max_premium`. The probe is the expression admission charges, so the result is
 /// exact; the search domain is the lot cap, so an oversized budget saturates
 /// instead of aborting.
-public(package) fun qty_prem(range: &MintRange, max_premium: u64): u64 {
+public(package) fun qty_pm(range: &MintRange, max_premium: u64): u64 {
     pmath::max_qty(
         range.price.probability(),
         max_premium,
@@ -615,8 +653,8 @@ public(package) fun mint_terms(
     assert!(quantity >= min_quantity, EMintQuantityBelowMin);
     let premium = exposure.config.assert_mint_admission(range.price.probability(), quantity);
     // Preserve the mutation path's validation order.
-    order::chk_quantity(quantity);
-    let inventory_impact_charge = exposure.mint_imp(&range, quantity);
+    order::ck_qty(quantity);
+    let inventory_impact_charge = exposure.mnt_im(&range, quantity);
     let MintRange { expiry_market_id, lower_tick, higher_tick, price, .. } = range;
     MintTerms {
         expiry_market_id,
@@ -631,7 +669,7 @@ public(package) fun mint_terms(
 
 /// Price a range, choose quantity under the requested bias, and run mint
 /// admission. Exact-quantity mode uses `min_quantity`. Budget mode sizes with
-/// `qty_prem`, then requires the result to meet `min_quantity`.
+/// `qty_pm`, then requires the result to meet `min_quantity`.
 #[test_only]
 public(package) fun quote_mint_terms(
     exposure: &StrikeExposure,
@@ -646,7 +684,7 @@ public(package) fun quote_mint_terms(
     let quantity = if (exact_quantity) {
         min_quantity
     } else {
-        range.qty_prem(max_premium)
+        range.qty_pm(max_premium)
     };
     exposure.mint_terms(range, quantity, min_quantity)
 }
@@ -662,7 +700,7 @@ public(package) fun allocate_mint_order(exposure: &mut StrikeExposure, terms: Mi
     assert!(expiry_market_id == exposure.expiry_market_id, ETermsExposureMismatch);
 
     let sequence = exposure.next_order_sequence;
-    let allocated_order = order::from_ticks(lower_tick, higher_tick, quantity, sequence);
+    let allocated_order = order::frm_tk(lower_tick, higher_tick, quantity, sequence);
     exposure.next_order_sequence = sequence + 1;
 
     exposure.payout.insert_range(lower_tick, higher_tick, quantity);
@@ -670,53 +708,57 @@ public(package) fun allocate_mint_order(exposure: &mut StrikeExposure, terms: Mi
     allocated_order
 }
 
+/// allocate
+///
 /// Allocate a queued mint at resolve: `allocate_mint_order` over nodes placement
-/// already pinned, so the fill creates no tree node (`ins_old`).
+/// already pinned, so the fill creates no tree node (`insold`).
 /// Aborts `strike_payout_tree::ENodeMissing` if a boundary is missing; resolve
-/// checks `nodes_exist` first and refunds instead.
-public(package) fun allocate(exposure: &mut StrikeExposure, terms: MintTerms): Order {
+/// checks `nds_ex` first and refunds instead.
+public(package) fun alloc(exposure: &mut StrikeExposure, terms: MintTerms): Order {
     let MintTerms { expiry_market_id, lower_tick, higher_tick, quantity, .. } = terms;
     assert!(expiry_market_id == exposure.expiry_market_id, ETermsExposureMismatch);
 
     let sequence = exposure.next_order_sequence;
-    let allocated_order = order::from_ticks(lower_tick, higher_tick, quantity, sequence);
+    let allocated_order = order::frm_tk(lower_tick, higher_tick, quantity, sequence);
     exposure.next_order_sequence = sequence + 1;
 
-    exposure.payout.ins_old(lower_tick, higher_tick, quantity);
+    exposure.payout.insold(lower_tick, higher_tick, quantity);
 
     allocated_order
 }
 
+/// ensure_nodes
+///
 /// Ensure both finite boundaries of a mint range exist as tree nodes, so a
 /// later resolve fill inserts over existing nodes only.
-public(package) fun ens_nodes(exposure: &mut StrikeExposure, lower_tick: u64, higher_tick: u64) {
-    exposure.payout.ens_node(lower_tick);
-    exposure.payout.ens_node(higher_tick);
+public(package) fun ens_ns(exposure: &mut StrikeExposure, lower_tick: u64, higher_tick: u64) {
+    exposure.payout.ens_nd(lower_tick);
+    exposure.payout.ens_nd(higher_tick);
 }
 
+/// prune_node
+///
 /// Detach the payout-tree node at `tick` if it is empty, unpinned, and not
 /// retained by the flush snapshot. Never aborts.
-public(package) fun prune_n(
-    exposure: &mut StrikeExposure,
-    tick: u64,
-    pins: &VecMap<u64, u64>,
-): bool {
-    exposure.payout.prune_n(tick, pins)
+public(package) fun prn_n(exposure: &mut StrikeExposure, tick: u64, pins: &VecMap<u64, u64>): bool {
+    exposure.payout.prn_n(tick, pins)
 }
 
+/// try_close
+///
 /// Non-aborting `quote_live_close`: `none` when the close cannot be priced, and
 /// where `quote_live_close` aborts on its quantity checks (not an encodable lot
 /// quantity, or above the order's quantity). Same terms otherwise.
-public(package) fun try_close(
+public(package) fun try_cl(
     exposure: &StrikeExposure,
     pricer: &Pricer,
     order: &Order,
     close_quantity: u64,
 ): Option<LiveCloseTerms> {
-    if (!valid_qty(close_quantity) || close_quantity > order.quantity()) {
+    if (!vl_qty(close_quantity) || close_quantity > order.quantity()) {
         return option::none()
     };
-    let price = pricer.try_range(
+    let price = pricer.try_rg(
         range_codec::strike_from_tick(order.lower_tick(), exposure.tick_size),
         range_codec::strike_from_tick(order.higher_tick(), exposure.tick_size),
     );
@@ -728,7 +770,7 @@ public(package) fun try_close(
         close_quantity,
         redeem_amount: math::mul_down(price.probability(), close_quantity),
         price,
-        inventory_impact_rebate: exposure.close_impact(
+        inventory_impact_rebate: exposure.cl_imp(
             order.lower_tick(),
             order.higher_tick(),
             close_quantity,
@@ -746,10 +788,10 @@ public(package) fun quote_live_close(
     order: &Order,
     close_quantity: u64,
 ): LiveCloseTerms {
-    order::chk_quantity(close_quantity);
+    order::ck_qty(close_quantity);
     assert!(close_quantity <= order.quantity(), EInvalidCloseQuantity);
 
-    let price = exposure.order_px(pricer, order);
+    let price = exposure.ord_px(pricer, order);
     let range_probability = price.probability();
     LiveCloseTerms {
         expiry_market_id: exposure.expiry_market_id,
@@ -757,7 +799,7 @@ public(package) fun quote_live_close(
         close_quantity,
         redeem_amount: math::mul_down(range_probability, close_quantity),
         price,
-        inventory_impact_rebate: exposure.close_impact(
+        inventory_impact_rebate: exposure.cl_imp(
             order.lower_tick(),
             order.higher_tick(),
             close_quantity,
@@ -780,7 +822,7 @@ public(package) fun apply_close(
     let remaining_quantity = order.quantity() - close_quantity;
     if (remaining_quantity == 0) return option::none();
 
-    let replacement_order = order::replacement(
+    let replacement_order = order::replc(
         &order,
         remaining_quantity,
         exposure.next_order_sequence,
@@ -792,20 +834,22 @@ public(package) fun apply_close(
 /// Release one order's full terminal payout from settled liability and return it.
 #[test_only]
 public(package) fun settle_close(exposure: &mut StrikeExposure, order: &Order): u64 {
-    let payout = exposure.settled_order_payout(order);
+    let payout = exposure.so_pay(order);
     // Settlement liability and individual payouts use the same integer quantity
     // atoms, so the subtraction is additive without rounding dust.
     exposure.settled_payout_liability = exposure.settled_payout_liability - payout;
     payout
 }
 
+/// try_pay
+///
 /// Non-aborting `settle_close` for the `try_settle` payout walk:
 /// `none`, with nothing changed, when the payout would underflow settled
 /// liability, or when the exposure is not settled yet. A losing order returns
 /// `some(0)`.
-public(package) fun try_pay(exposure: &mut StrikeExposure, order: &Order): Option<u64> {
-    if (!exposure.is_settled()) return option::none();
-    let payout = exposure.settled_order_payout(order);
+public(package) fun trypay(exposure: &mut StrikeExposure, order: &Order): Option<u64> {
+    if (!exposure.is_stl()) return option::none();
+    let payout = exposure.so_pay(order);
     if (payout > exposure.settled_payout_liability) return option::none();
     exposure.settled_payout_liability = exposure.settled_payout_liability - payout;
     option::some(payout)
@@ -814,17 +858,19 @@ public(package) fun try_pay(exposure: &mut StrikeExposure, order: &Order): Optio
 /// Enter the settled phase by recording the terminal price and aggregate payout
 /// liability. The caller owns expiry and oracle validation.
 public(package) fun set_settled(exposure: &mut StrikeExposure, settlement_price: u64) {
-    if (exposure.is_settled()) return;
+    if (exposure.is_stl()) return;
 
-    let settled_payout_liability = exposure.payout.liab_at(settlement_price, exposure.tick_size);
+    let settled_payout_liability = exposure.payout.lb_at(settlement_price, exposure.tick_size);
     exposure.settlement_price = option::some(settlement_price);
     exposure.settled_payout_liability = settled_payout_liability;
 }
 
+/// set_reference_tick
+///
 /// Set the reference fine-grid tick that can bypass coarser mint admission.
 /// Returns `true` only when this call records the tick for the first time.
 /// Repeated calls are idempotent for the same tick and abort for a different one.
-public(package) fun set_reference_tick(exposure: &mut StrikeExposure, tick: u64): bool {
+public(package) fun st_rft(exposure: &mut StrikeExposure, tick: u64): bool {
     assert!(tick > 0 && tick < constants::pos_inf_tick!(), EInvalidReferenceTick);
     if (exposure.reference_tick.is_some()) {
         assert!(*exposure.reference_tick.borrow() == tick, EReferenceTickAlreadySet);
@@ -876,32 +922,37 @@ fun admitted_range_price(
     pricer.range_price(lower, higher)
 }
 
-fun pot_for_liab(exposure: &StrikeExposure, liability: u64): u64 {
+/// potential_for_liability
+fun pot_lb(exposure: &StrikeExposure, liability: u64): u64 {
     pmath::potential(
-        exposure.config.inventory_impact_max_rate(),
+        exposure.config.iim_rt(),
         exposure.inventory_impact_scale,
         liability,
     )
 }
 
+/// liability_of
+///
 /// Return the live liability for full point-max and total payout terms. Trade
 /// impact evaluates this on both the current and prospective terms: independently
 /// rounding `lambda * delta(T-M)` can miss a one-atom carry already accumulated in
 /// the book's buffered gap.
-fun liab_of(exposure: &StrikeExposure, max_payout: u64, total_payout: u64): u64 {
+fun lb_of(exposure: &StrikeExposure, max_payout: u64, total_payout: u64): u64 {
     // The point max is a subset-sum of the same non-negative per-order payouts.
     let gap = total_payout - max_payout;
-    max_payout + math::mul_down(exposure.config.backing_buffer_lambda(), gap)
+    max_payout + math::mul_down(exposure.config.bb_lam(), gap)
 }
 
 #[test_only]
 fun assert_admitted_mint_ticks(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64) {
-    assert!(exposure.is_admitted(lower_tick, higher_tick), EInvalidAdmissionTick);
+    assert!(exposure.is_adm(lower_tick, higher_tick), EInvalidAdmissionTick);
 }
 
+/// is_admitted
+///
 /// Whether each finite mint boundary sits on the admission grid or is the
 /// reference tick. The assert calls this, so the rule lives in one place.
-fun is_admitted(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64): bool {
+fun is_adm(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64): bool {
     let admission_multiple = exposure.admission_tick_size / exposure.tick_size;
     let lower_admitted =
         lower_tick == 0
@@ -914,23 +965,28 @@ fun is_admitted(exposure: &StrikeExposure, lower_tick: u64, higher_tick: u64): b
     lower_admitted && higher_admitted
 }
 
+/// valid_range
+///
 /// Non-aborting form of `order`'s range-shape check, so a try path rejects a
 /// tick pair no order can encode instead of aborting at allocation.
-fun valid_range(lower_tick: u64, higher_tick: u64): bool {
+fun vl_rng(lower_tick: u64, higher_tick: u64): bool {
     let pos_inf_tick = constants::pos_inf_tick!();
     lower_tick < higher_tick
         && higher_tick <= pos_inf_tick
         && !(lower_tick == 0 && higher_tick == pos_inf_tick)
 }
 
-/// Non-aborting `order::chk_quantity`: a positive whole number of lots
+/// valid_quantity
+///
+/// Non-aborting `order::ck_qty`: a positive whole number of lots
 /// that fits the order ID's lot field.
-fun valid_qty(quantity: u64): bool {
+fun vl_qty(quantity: u64): bool {
     let lot_size = constants::position_lot_size!();
     quantity > 0 && quantity % lot_size == 0 && quantity / lot_size <= order::max_quantity_lots!()
 }
 
-fun order_px(exposure: &StrikeExposure, pricer: &Pricer, order: &Order): RangePrice {
+/// order_price
+fun ord_px(exposure: &StrikeExposure, pricer: &Pricer, order: &Order): RangePrice {
     pricer.range_price(
         range_codec::strike_from_tick(order.lower_tick(), exposure.tick_size),
         range_codec::strike_from_tick(order.higher_tick(), exposure.tick_size),

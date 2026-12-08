@@ -436,7 +436,7 @@ fun live_quote_with_fresh_prices_but_stale_svi_aborts() {
     let (mut fx, mut oracle) = setup_live();
     let stale_now =
         test_constants::now_ms()
-        + oracle_fixture::config(&oracle).pr_cfg().svi_age()
+        + oracle_fixture::config(&oracle).pr_cfg().sv_age()
         + 1;
     fx.set_clock_for_testing(stale_now);
     fx.set_bs_spot_for_testing_bundle(&mut oracle, stale_now, test_constants::default_live_price());
@@ -520,7 +520,7 @@ fun live_quote_with_a_retransmitted_aged_svi_source_aborts() {
     let source_ms = test_constants::live_source_timestamp_ms();
     let retransmitted_now =
         source_ms
-        + oracle_fixture::config(&oracle).pr_cfg().svi_age()
+        + oracle_fixture::config(&oracle).pr_cfg().sv_age()
         + 1;
     fx.set_clock_for_testing(retransmitted_now);
     fx.set_bs_spot_for_testing_bundle(
@@ -635,7 +635,7 @@ fun pyth_spot_above_pricing_ceiling_is_inert_while_the_switch_is_off() {
     // Ignored for the forward, still snapshotted for provenance: an out-of-envelope
     // print is not a missing observation, so it must not read back as the `0`
     // sentinel that means "no usable normalized Pyth read".
-    assert_eq!(pricer.pyth_ts(), oversized_source_ms);
+    assert_eq!(pricer.py_ts(), oversized_source_ms);
 
     oracle_fixture::return_oracle_bundle(oracle);
     fx.finish();

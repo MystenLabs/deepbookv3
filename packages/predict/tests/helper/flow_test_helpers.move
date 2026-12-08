@@ -331,6 +331,23 @@ public fun setup_banded_live_market(
     live_market_on(fx, expiry_ms, live_price, test_constants::mint_deposit())
 }
 
+/// `setup_banded_live_market` with the fee-band template set to `template_bands` and
+/// the default underlying given its own fee schedule whose only difference from the
+/// template is its fee bands, `own_bands`. Cuts over first, as production must, since
+/// the schedule setter opens only at the version 6 watermark.
+public fun setup_scheduled_live_market(
+    expiry_ms: u64,
+    live_price: u64,
+    template_bands: vector<u64>,
+    own_bands: vector<u64>,
+): (Fixture, ID, Trader) {
+    let mut fx = setup_market_default();
+    fx.cutover();
+    fx.set_template_fee_bands(template_bands);
+    fx.set_underlying_fee_bands(own_bands);
+    live_market_on(fx, expiry_ms, live_price, test_constants::mint_deposit())
+}
+
 fun setup_funded_live_market(expiry_ms: u64, live_price: u64, deposit: u64): (Fixture, ID, Trader) {
     live_market_on(setup_market_default(), expiry_ms, live_price, deposit)
 }
@@ -749,6 +766,36 @@ public fun set_template_fee_bands(self: &mut Fixture, bands: vector<u64>) {
     self.scenario.next_tx(test_constants::admin());
 }
 
+/// Give the default underlying its own fee schedule: the template's fee terms and
+/// entry band and the global subsidy rate, with `bands` as its fee bands.
+public fun set_underlying_fee_bands(self: &mut Fixture, bands: vector<u64>) {
+    self.scenario.next_tx(test_constants::admin());
+    let mut config = self.scenario.take_shared<ProtocolConfig>();
+    let template = config.se_tpl();
+    let base_fee = template.base_fee();
+    let min_fee = template.min_fee();
+    let window_ms = template.efw_ms();
+    let max_multiplier = template.efm_ml();
+    let min_entry = template.mn_prb();
+    let max_entry = template.mx_prb();
+    let rate = config.fee_incentive_subsidy_rate();
+    config.set_underlying_fees(
+        &self.admin_cap,
+        test_constants::propbook_underlying_id(),
+        base_fee,
+        min_fee,
+        window_ms,
+        max_multiplier,
+        rate,
+        min_entry,
+        max_entry,
+        bands,
+        &self.clock,
+    );
+    return_shared(config);
+    self.scenario.next_tx(test_constants::admin());
+}
+
 public fun set_template_zero_min_fee(self: &mut Fixture) {
     self.set_template_min_fee(0);
 }
@@ -1031,7 +1078,7 @@ public fun account_balance<T>(
 }
 
 public fun seed_market_cash(self: &mut Fixture, market: &mut ExpiryMarket, amount: u64) {
-    market.recv_cash(coin::mint_for_testing<USDC>(
+    market.recv_c(coin::mint_for_testing<USDC>(
         amount,
         self.scenario.ctx(),
     ).into_balance());
@@ -2889,7 +2936,7 @@ public fun account_parts_mut(account: &mut AccountBundle): (&mut AccountWrapper,
 
 /// Engage the valuation lock on a bundled protocol config.
 public fun begin_val(bundle: &mut MarketBundle) {
-    bundle.config.begin_val();
+    bundle.config.bg_val();
 }
 
 /// Account balance through an account bundle.

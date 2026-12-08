@@ -13,7 +13,7 @@
 /// read anything the caller supplies: rotations are driven by measured subtree
 /// height, which bounds depth at `O(log n)` for *every* tick set rather than in
 /// expectation over a random one. Depth is the cost model that matters — each node
-/// is a dynamic-field child, and `apply_at` and `prefix_pay`
+/// is a dynamic-field child, and `apply_at` and `pfx_py`
 /// touch one per level against a per-transaction cached-object ceiling.
 ///
 /// It tracks each order's quantity, which is also its settled payout: a winning
@@ -21,7 +21,7 @@
 /// buffer over the disjoint-book gap; the tree's max-point term is the floor
 /// anchor of that enforced reserve.
 ///
-/// Shape carries no value for a consistent index: `combine` is
+/// Shape carries no value for a consistent index: `comb` is
 /// associative over the in-order sequence, so any arrangement of the same
 /// boundaries yields identical summaries, settlement prefixes, and linear-walk
 /// totals. That holds only while every prefix is non-negative, which a consistent
@@ -38,9 +38,9 @@
 ///
 /// Delayed execution adds pins: a waiting order's boundary ticks, passed in as
 /// `pins` (tick -> count of waiting orders; a key is present only while its
-/// count is positive). Enqueue creates the nodes up front (`ens_node`), no
+/// count is positive). Enqueue creates the nodes up front (`ens_nd`), no
 /// deletion path removes a pinned node, and a resolve fill inserts over existing
-/// nodes only (`ins_old`), so the keeper never creates a node.
+/// nodes only (`insold`), so the keeper never creates a node.
 module deepbook_predict::strike_payout_tree;
 
 use deepbook_predict::{constants, pricing::{Self, Pricer}, range_codec};
@@ -65,7 +65,7 @@ public struct StrikePayoutTree has store {
     /// Flush generation whose snapshot this tree holds. Node shadows are valid
     /// only against this value; monotonically increasing, 0 = never snapshotted.
     snapshot_seq: u64,
-    /// True from `snap_on` until `snap_done`/`snap_off`.
+    /// True from `snap_on` until `snap_done`/`snp_of`.
     /// While set, mutations capture shadows and emptied nodes with shadow
     /// quantities are retained for the frozen walk instead of removed.
     snapshot_active: bool,
@@ -77,8 +77,8 @@ public struct StrikePayoutTree has store {
 public struct PayoutSummary has copy, drop, store {
     start: u64,
     end: u64,
-    /// Never exceeds `start`, by construction in `bound_sum` and
-    /// `combine`. That bound is what makes `combine`
+    /// Never exceeds `start`, by construction in `bnd_sm` and
+    /// `comb`. That bound is what makes `comb`
     /// associative at u64 scale — and therefore what makes the tree's shape
     /// irrelevant to every value it reports. A summary term that could outgrow
     /// `start` would break shape-independence with no test to catch it, and
@@ -89,8 +89,8 @@ public struct PayoutSummary has copy, drop, store {
 /// Height-balanced node keyed by finite boundary tick.
 public struct PayoutNode has copy, drop, store {
     /// Longest root-to-leaf path in this subtree, counting this node. A leaf is 1;
-    /// an absent child is 0. Maintained by `resummarize` alongside `summary`, and
-    /// read only by `rebalance` — never by a caller, and never derived from a tick.
+    /// an absent child is 0. Maintained by `resum` alongside `summary`, and
+    /// read only by `rebal` — never by a caller, and never derived from a tick.
     height: u64,
     left: Option<u64>,
     right: Option<u64>,
@@ -126,13 +126,13 @@ public(package) fun range_max(tree: &StrikePayoutTree, lower_tick: u64, higher_t
     // Prefix evaluation folds boundaries with `tick < limit`, so `lower + 1`
     // includes a start boundary exactly at `lower`. Tick zero is the open-lower
     // sentinel and lives in `base`, not in the node table.
-    let prefix_at_lower = prefix_pay(
+    let prefix_at_lower = pfx_py(
         &tree.nodes,
         tree.root,
         lower_tick + 1,
         tree.base,
     );
-    let window = window_sum(
+    let window = wnd_sm(
         &tree.nodes,
         tree.root,
         lower_tick,
@@ -143,8 +143,10 @@ public(package) fun range_max(tree: &StrikePayoutTree, lower_tick: u64, higher_t
     prefix_at_lower + window.max_payout_prefix_gain
 }
 
+/// max_outside_range
+///
 /// Return the highest payout prefix outside `(lower_tick, higher_tick]`.
-public(package) fun out_max(tree: &StrikePayoutTree, lower_tick: u64, higher_tick: u64): u64 {
+public(package) fun outmax(tree: &StrikePayoutTree, lower_tick: u64, higher_tick: u64): u64 {
     let left = if (lower_tick == 0) {
         0
     } else {
@@ -158,12 +160,14 @@ public(package) fun out_max(tree: &StrikePayoutTree, lower_tick: u64, higher_tic
     left.max(right)
 }
 
+/// settled_liability
+///
 /// Evaluate payout liability at one positive normalized settlement price.
 /// Open-lower ranges live in `base`; finite boundaries below
 /// `ceil(settlement / tick_size)` are folded into that prefix.
-public(package) fun liab_at(tree: &StrikePayoutTree, settlement: u64, tick_size: u64): u64 {
+public(package) fun lb_at(tree: &StrikePayoutTree, settlement: u64, tick_size: u64): u64 {
     let limit_tick = range_codec::limit_tick(settlement, tick_size);
-    prefix_pay(
+    pfx_py(
         &tree.nodes,
         tree.root,
         limit_tick,
@@ -177,9 +181,11 @@ public(package) fun node_count(tree: &StrikePayoutTree): u64 {
     tree.node_count
 }
 
+/// has_nodes
+///
 /// Whether both finite boundaries of `(lower_tick, higher_tick]` exist as nodes.
 /// The open-lower sentinel `0` and `pos_inf_tick` need no node.
-public(package) fun has_nodes(tree: &StrikePayoutTree, lower_tick: u64, higher_tick: u64): bool {
+public(package) fun has_ns(tree: &StrikePayoutTree, lower_tick: u64, higher_tick: u64): bool {
     (lower_tick == 0 || tree.nodes.contains(lower_tick))
         && (higher_tick == constants::pos_inf_tick!() || tree.nodes.contains(higher_tick))
 }
@@ -195,7 +201,7 @@ public(package) fun has_nodes(tree: &StrikePayoutTree, lower_tick: u64, higher_t
 /// are never stored (`P = 0`).
 public(package) fun walk_linear(tree: &StrikePayoutTree, pricer: &Pricer, tick_size: u64): u64 {
     let mut price_envelope = option::none();
-    let (start_total, end_total) = walk_tree(
+    let (start_total, end_total) = wlk_tr(
         &tree.nodes,
         tree.root,
         pricer,
@@ -225,7 +231,7 @@ public(package) fun walk_frozen(
         EStaleValuationSnapshot,
     );
     let mut price_envelope = option::none();
-    let (start_total, end_total) = walk_tree(
+    let (start_total, end_total) = wlk_tr(
         &tree.nodes,
         tree.root,
         pricer,
@@ -260,7 +266,7 @@ public(package) fun insert_range(
     if (quantity == 0) return;
 
     // Whole-line ranges are rejected by `order`, so this pre-count matches the
-    // finite boundaries `apply_range` can create.
+    // finite boundaries `ap_rng` can create.
     let mut new_nodes = 0;
     if (lower_tick != 0 && !tree.nodes.contains(lower_tick)) {
         new_nodes = new_nodes + 1;
@@ -279,9 +285,11 @@ public(package) fun insert_range(
     );
 
     // An insert never empties a node, so no pin can matter here.
-    tree.apply_range(lower_tick, higher_tick, quantity, true, &vec_map::empty());
+    tree.ap_rng(lower_tick, higher_tick, quantity, true, &vec_map::empty());
 }
 
+/// ensure_node
+///
 /// Ensure a finite boundary node exists at `tick`, inserting a zero leaf if
 /// missing. Returns whether it inserted one. Skips `0` and `pos_inf_tick`; a new
 /// node is counted against the node cap (`EMaxPayoutTreeNodes`).
@@ -290,38 +298,40 @@ public(package) fun insert_range(
 /// is stamped like any post-snapshot creation: zero shadows under an active
 /// generation, so the frozen walk excludes it. Only a pin keeps it alive past
 /// the next emptying mutation or `snap_done`.
-public(package) fun ens_node(tree: &mut StrikePayoutTree, tick: u64): bool {
+public(package) fun ens_nd(tree: &mut StrikePayoutTree, tick: u64): bool {
     if (tick == 0 || tick == constants::pos_inf_tick!() || tree.nodes.contains(tick)) {
         return false
     };
     assert!(tree.node_count + 1 <= constants::max_payout_tree_nodes!(), EMaxPayoutTreeNodes);
-    tree.apply_delta(tick, 0, true, true, &vec_map::empty());
+    tree.ap_dlt(tick, 0, true, true, &vec_map::empty());
     true
 }
 
+/// insert_over_existing
+///
 /// Insert interval payout quantity over boundaries that already exist, so a
 /// resolve fill never creates a node. Aborts `ENodeMissing` as a backstop; the
-/// caller checks `has_nodes` first.
+/// caller checks `has_ns` first.
 ///
 /// Mirrors `insert_range` over a path with no node-creation branch, so no keeper
 /// path reaches `table::add`. Each touched node still captures its shadow
 /// before the mutation (RP-29).
-public(package) fun ins_old(
+public(package) fun insold(
     tree: &mut StrikePayoutTree,
     lower_tick: u64,
     higher_tick: u64,
     quantity: u64,
 ) {
-    assert!(tree.has_nodes(lower_tick, higher_tick), ENodeMissing);
+    assert!(tree.has_ns(lower_tick, higher_tick), ENodeMissing);
     if (quantity == 0) return;
 
     if (lower_tick == 0) {
         apply_net(&mut tree.base, quantity, true);
-        tree.add_existing(higher_tick, quantity, false);
+        tree.ad_ext(higher_tick, quantity, false);
     } else {
-        tree.add_existing(lower_tick, quantity, true);
+        tree.ad_ext(lower_tick, quantity, true);
         if (higher_tick != constants::pos_inf_tick!()) {
-            tree.add_existing(higher_tick, quantity, false);
+            tree.ad_ext(higher_tick, quantity, false);
         };
     };
 }
@@ -335,20 +345,22 @@ public(package) fun remove_range(
     quantity: u64,
     pins: &VecMap<u64, u64>,
 ) {
-    tree.apply_range(lower_tick, higher_tick, quantity, false, pins);
+    tree.ap_rng(lower_tick, higher_tick, quantity, false, pins);
 }
 
+/// prune_node
+///
 /// Detach the node at `tick` only if it is empty, unpinned, and not retained by
 /// the active snapshot. Returns whether it detached one; never aborts.
 ///
 /// The refund routine's best-effort cleanup after it unpins. A missing tick,
 /// a sentinel, a node holding quantity, a pinned node, and a husk the active
 /// generation still needs are all left alone and return false.
-public(package) fun prune_n(tree: &mut StrikePayoutTree, tick: u64, pins: &VecMap<u64, u64>): bool {
+public(package) fun prn_n(tree: &mut StrikePayoutTree, tick: u64, pins: &VecMap<u64, u64>): bool {
     if (!tree.nodes.contains(tick) || pins.contains(&tick)) return false;
     let node = tree.nodes[tick];
     let snapshot_seq = if (tree.snapshot_active) tree.snapshot_seq else 0;
-    if (!empty_node(node) || snap_keeps(&node, snapshot_seq)) return false;
+    if (!emp_nd(node) || snp_kp(&node, snapshot_seq)) return false;
     tree.root = detach_tick(&mut tree.nodes, tree.root, tick);
     tree.node_count = tree.node_count - 1;
     true
@@ -365,10 +377,12 @@ public(package) fun snap_on(tree: &mut StrikePayoutTree, snapshot_seq: u64) {
     tree.snapshot_base = tree.base;
 }
 
+/// deactivate_snapshot
+///
 /// Stop holding the snapshot without walking the tree (trade-path discard of a
 /// stale generation); its husks stay until the next consumed generation's
 /// `snap_done`.
-public(package) fun snap_off(tree: &mut StrikePayoutTree) {
+public(package) fun snp_of(tree: &mut StrikePayoutTree) {
     tree.snapshot_active = false;
 }
 
@@ -379,14 +393,15 @@ public(package) fun snap_off(tree: &mut StrikePayoutTree) {
 public(package) fun snap_done(tree: &mut StrikePayoutTree, pins: &VecMap<u64, u64>) {
     tree.snapshot_active = false;
     let mut husks = vector[];
-    find_husks(&tree.nodes, tree.root, pins, &mut husks);
+    fnd_hk(&tree.nodes, tree.root, pins, &mut husks);
     husks.do!(|tick| {
         tree.root = detach_tick(&mut tree.nodes, tree.root, tick);
         tree.node_count = tree.node_count - 1;
     });
 }
 
-fun apply_range(
+/// apply_range
+fun ap_rng(
     tree: &mut StrikePayoutTree,
     lower_tick: u64,
     higher_tick: u64,
@@ -399,16 +414,17 @@ fun apply_range(
 
     if (lower_tick == 0) {
         apply_net(&mut tree.base, quantity, add);
-        tree.apply_delta(higher_tick, quantity, false, add, pins);
+        tree.ap_dlt(higher_tick, quantity, false, add, pins);
     } else {
-        tree.apply_delta(lower_tick, quantity, true, add, pins);
+        tree.ap_dlt(lower_tick, quantity, true, add, pins);
         if (higher_tick != constants::pos_inf_tick!()) {
-            tree.apply_delta(higher_tick, quantity, false, add, pins);
+            tree.ap_dlt(higher_tick, quantity, false, add, pins);
         };
     };
 }
 
-fun apply_delta(
+/// apply_delta
+fun ap_dlt(
     tree: &mut StrikePayoutTree,
     tick: u64,
     quantity: u64,
@@ -452,7 +468,7 @@ fun apply_at(
 ): Option<u64> {
     if (root.is_none()) {
         assert!(add, EInsufficientPayoutQuantity);
-        let leaf = new_leaf(quantity, is_start, snapshot_seq);
+        let leaf = nw_lf(quantity, is_start, snapshot_seq);
         nodes.add(tick, leaf);
         return option::some(tick)
     };
@@ -461,7 +477,7 @@ fun apply_at(
     let mut node = nodes[root_tick];
 
     if (tick == root_tick) {
-        capture(&mut node, snapshot_seq);
+        captr(&mut node, snapshot_seq);
         if (is_start) {
             apply_net(&mut node.local_start, quantity, add);
         } else {
@@ -472,37 +488,40 @@ fun apply_at(
         // frozen walk has been read. A pinned node is kept for the waiting order
         // that will fill over it. The pin scan runs only once the node is empty.
         if (
-            empty_node(node)
-                && !snap_keeps(&node, snapshot_seq)
+            emp_nd(node)
+                && !snp_kp(&node, snapshot_seq)
                 && !pins.contains(&root_tick)
         ) {
             let _removed = nodes.remove(root_tick);
-            return join_trees(nodes, node.left, node.right)
+            return jn_tr(nodes, node.left, node.right)
         };
-        resummarize(nodes, root_tick, node);
+        resum(nodes, root_tick, node);
         return option::some(root_tick)
     };
 
     // The descent is a plain BST insert; every structural decision is deferred to
-    // `rebalance` on the way back up, which reads only measured heights.
+    // `rebal` on the way back up, which reads only measured heights.
     if (tick < root_tick) {
         node.left = apply_at(nodes, node.left, tick, quantity, is_start, add, snapshot_seq, pins);
     } else {
         node.right = apply_at(nodes, node.right, tick, quantity, is_start, add, snapshot_seq, pins);
     };
 
-    option::some(rebalance(nodes, root_tick, node))
+    option::some(rebal(nodes, root_tick, node))
 }
 
-fun add_existing(tree: &mut StrikePayoutTree, tick: u64, quantity: u64, is_start: bool) {
+/// add_existing
+fun ad_ext(tree: &mut StrikePayoutTree, tick: u64, quantity: u64, is_start: bool) {
     let snapshot_seq = if (tree.snapshot_active) tree.snapshot_seq else 0;
-    apply_exist(&mut tree.nodes, tree.root, tick, quantity, is_start, snapshot_seq);
+    ap_ext(&mut tree.nodes, tree.root, tick, quantity, is_start, snapshot_seq);
 }
 
+/// apply_existing
+///
 /// `apply_at`'s add path over an existing node, with no node-creation branch.
 /// The shape never changes, so each node on the path only re-summarizes and no
 /// rotation is needed.
-fun apply_exist(
+fun ap_ext(
     nodes: &mut Table<u64, PayoutNode>,
     root: Option<u64>,
     tick: u64,
@@ -515,22 +534,23 @@ fun apply_exist(
     let mut node = nodes[root_tick];
 
     if (tick == root_tick) {
-        capture(&mut node, snapshot_seq);
+        captr(&mut node, snapshot_seq);
         if (is_start) {
             apply_net(&mut node.local_start, quantity, true);
         } else {
             apply_net(&mut node.local_end, quantity, true);
         };
     } else if (tick < root_tick) {
-        apply_exist(nodes, node.left, tick, quantity, is_start, snapshot_seq);
+        ap_ext(nodes, node.left, tick, quantity, is_start, snapshot_seq);
     } else {
-        apply_exist(nodes, node.right, tick, quantity, is_start, snapshot_seq);
+        ap_ext(nodes, node.right, tick, quantity, is_start, snapshot_seq);
     };
 
-    resummarize(nodes, root_tick, node);
+    resum(nodes, root_tick, node);
 }
 
-fun new_leaf(quantity: u64, is_start: bool, snapshot_seq: u64): PayoutNode {
+/// new_leaf
+fun nw_lf(quantity: u64, is_start: bool, snapshot_seq: u64): PayoutNode {
     let (start, end) = if (is_start) {
         (quantity, 0)
     } else {
@@ -548,134 +568,128 @@ fun new_leaf(quantity: u64, is_start: bool, snapshot_seq: u64): PayoutNode {
         snapshot_local_start: 0,
         snapshot_local_end: 0,
         snapshot_seq,
-        summary: bound_sum(start, end),
+        summary: bnd_sm(start, end),
     }
 }
 
-fun rotate_right(
-    nodes: &mut Table<u64, PayoutNode>,
-    root_tick: u64,
-    mut root_node: PayoutNode,
-): u64 {
+/// rotate_right
+fun rot_r(nodes: &mut Table<u64, PayoutNode>, root_tick: u64, mut root_node: PayoutNode): u64 {
     let left_tick = *root_node.left.borrow();
     let mut left_node = nodes[left_tick];
 
     // Write the demoted node first so the new parent re-summarizes (and re-measures
     // its height) against it.
     root_node.left = left_node.right;
-    resummarize(nodes, root_tick, root_node);
+    resum(nodes, root_tick, root_node);
 
     left_node.right = option::some(root_tick);
-    resummarize(nodes, left_tick, left_node);
+    resum(nodes, left_tick, left_node);
     left_tick
 }
 
-fun rotate_left(
-    nodes: &mut Table<u64, PayoutNode>,
-    root_tick: u64,
-    mut root_node: PayoutNode,
-): u64 {
+/// rotate_left
+fun rot_l(nodes: &mut Table<u64, PayoutNode>, root_tick: u64, mut root_node: PayoutNode): u64 {
     let right_tick = *root_node.right.borrow();
     let mut right_node = nodes[right_tick];
 
     // Write the demoted node first so the new parent re-summarizes (and re-measures
     // its height) against it.
     root_node.right = right_node.left;
-    resummarize(nodes, root_tick, root_node);
+    resum(nodes, root_tick, root_node);
 
     right_node.left = option::some(root_tick);
-    resummarize(nodes, right_tick, right_node);
+    resum(nodes, right_tick, right_node);
     right_tick
 }
 
+/// join_trees
+///
 /// Fill the hole left by a GC'd boundary with the in-order successor — the
 /// leftmost node of the right subtree — then rebalance the joined subtree. The
 /// successor keeps its own tick (the table is keyed by tick, so a node is never
 /// re-keyed) and inherits the removed node's children.
-fun join_trees(
-    nodes: &mut Table<u64, PayoutNode>,
-    left: Option<u64>,
-    right: Option<u64>,
-): Option<u64> {
+fun jn_tr(nodes: &mut Table<u64, PayoutNode>, left: Option<u64>, right: Option<u64>): Option<u64> {
     if (left.is_none()) return right;
     if (right.is_none()) return left;
 
-    let (successor_tick, remainder) = take_min(nodes, *right.borrow());
+    let (successor_tick, remainder) = tk_min(nodes, *right.borrow());
     let mut successor = nodes[successor_tick];
     successor.left = left;
     successor.right = remainder;
-    option::some(rebalance(nodes, successor_tick, successor))
+    option::some(rebal(nodes, successor_tick, successor))
 }
 
+/// take_min
+///
 /// Detach the leftmost node of the subtree rooted at `tick`. Returns that node's
 /// tick and the rebalanced remainder. The detached node is left in the table for
-/// `join_trees` to relink — it is never orphaned, because the only caller
+/// `jn_tr` to relink — it is never orphaned, because the only caller
 /// immediately reinstalls it.
-fun take_min(nodes: &mut Table<u64, PayoutNode>, tick: u64): (u64, Option<u64>) {
+fun tk_min(nodes: &mut Table<u64, PayoutNode>, tick: u64): (u64, Option<u64>) {
     let mut node = nodes[tick];
     if (node.left.is_none()) return (tick, node.right);
 
-    let (min_tick, remainder) = take_min(nodes, *node.left.borrow());
+    let (min_tick, remainder) = tk_min(nodes, *node.left.borrow());
     node.left = remainder;
-    (min_tick, option::some(rebalance(nodes, tick, node)))
+    (min_tick, option::some(rebal(nodes, tick, node)))
 }
 
+/// rebalance
+///
 /// Write `node` back at `tick`, restoring the height invariant at that position.
 /// Returns the tick now rooting the subtree. One rotation fixes an outside-heavy
 /// child; an inside-heavy one needs its own rotation first so the taller
 /// grandchild ends up on the outside.
-fun rebalance(nodes: &mut Table<u64, PayoutNode>, tick: u64, mut node: PayoutNode): u64 {
-    let left_height = tree_height(nodes, node.left);
-    let right_height = tree_height(nodes, node.right);
+fun rebal(nodes: &mut Table<u64, PayoutNode>, tick: u64, mut node: PayoutNode): u64 {
+    let left_height = tr_ht(nodes, node.left);
+    let right_height = tr_ht(nodes, node.right);
 
     if (left_height > right_height + 1) {
         let left_tick = *node.left.borrow();
         let left_node = nodes[left_tick];
-        if (tree_height(nodes, left_node.right) > tree_height(nodes, left_node.left)) {
-            node.left = option::some(rotate_left(nodes, left_tick, left_node));
+        if (tr_ht(nodes, left_node.right) > tr_ht(nodes, left_node.left)) {
+            node.left = option::some(rot_l(nodes, left_tick, left_node));
         };
-        rotate_right(nodes, tick, node)
+        rot_r(nodes, tick, node)
     } else if (right_height > left_height + 1) {
         let right_tick = *node.right.borrow();
         let right_node = nodes[right_tick];
-        if (tree_height(nodes, right_node.left) > tree_height(nodes, right_node.right)) {
-            node.right = option::some(rotate_right(nodes, right_tick, right_node));
+        if (tr_ht(nodes, right_node.left) > tr_ht(nodes, right_node.right)) {
+            node.right = option::some(rot_r(nodes, right_tick, right_node));
         };
-        rotate_left(nodes, tick, node)
+        rot_l(nodes, tick, node)
     } else {
-        resummarize(nodes, tick, node);
+        resum(nodes, tick, node);
         tick
     }
 }
 
-fun prefix_pay(
-    nodes: &Table<u64, PayoutNode>,
-    root: Option<u64>,
-    limit_tick: u64,
-    running: u64,
-): u64 {
+/// prefix_payout
+fun pfx_py(nodes: &Table<u64, PayoutNode>, root: Option<u64>, limit_tick: u64, running: u64): u64 {
     if (root.is_none()) return running;
     let tick = *root.borrow();
     let node = nodes[tick];
     // A boundary is active in the prefix iff `tick < limit_tick`
     // (`tick * tick_size < settlement`); otherwise exclude it and its right subtree.
     if (limit_tick <= tick) {
-        return prefix_pay(nodes, node.left, limit_tick, running)
+        return pfx_py(nodes, node.left, limit_tick, running)
     };
 
     let mut running = running;
-    let left_summary = tree_sum(nodes, node.left);
+    let left_summary = tr_sum(nodes, node.left);
     apply_net(&mut running, left_summary.start, true);
     apply_net(&mut running, left_summary.end, false);
     apply_net(&mut running, node.local_start, true);
     apply_net(&mut running, node.local_end, false);
-    prefix_pay(nodes, node.right, limit_tick, running)
+    pfx_py(nodes, node.right, limit_tick, running)
 }
 
+/// window_sum
+///
 /// Combine every boundary strictly inside `(lower, higher)`. Whole subtrees
 /// contained by the window return their stored summary, keeping the read
 /// logarithmic in tree height rather than scanning the payout surface.
-fun window_sum(
+fun wnd_sm(
     nodes: &Table<u64, PayoutNode>,
     root: Option<u64>,
     lower: u64,
@@ -683,24 +697,26 @@ fun window_sum(
     subtree_low: u64,
     subtree_high: u64,
 ): PayoutSummary {
-    if (root.is_none()) return zero_summary();
-    if (subtree_low >= lower && subtree_high <= higher) return tree_sum(nodes, root);
+    if (root.is_none()) return zr_sum();
+    if (subtree_low >= lower && subtree_high <= higher) return tr_sum(nodes, root);
 
     let tick = *root.borrow();
     let node = nodes[tick];
     if (tick <= lower) {
-        return window_sum(nodes, node.right, lower, higher, tick, subtree_high)
+        return wnd_sm(nodes, node.right, lower, higher, tick, subtree_high)
     };
     if (tick >= higher) {
-        return window_sum(nodes, node.left, lower, higher, subtree_low, tick)
+        return wnd_sm(nodes, node.left, lower, higher, subtree_low, tick)
     };
 
-    let left = window_sum(nodes, node.left, lower, higher, subtree_low, tick);
-    let right = window_sum(nodes, node.right, lower, higher, tick, subtree_high);
-    let boundary = bound_sum(node.local_start, node.local_end);
-    combine(combine(left, boundary), right)
+    let left = wnd_sm(nodes, node.left, lower, higher, subtree_low, tick);
+    let right = wnd_sm(nodes, node.right, lower, higher, tick, subtree_high);
+    let boundary = bnd_sm(node.local_start, node.local_end);
+    comb(comb(left, boundary), right)
 }
 
+/// walk_tree
+///
 /// Accumulate start and end boundary products separately during an in-order walk
 /// over the view `frozen_seq` selects: 0 walks live terms; a generation walks
 /// each node's shadow where that generation captured one and its live terms
@@ -717,7 +733,7 @@ fun window_sum(
 /// inversion of any size there understate liability without aborting. A node
 /// whose selected terms are both zero is NOT part of the view (live: a husk;
 /// frozen: a post-snapshot creation) — the view that owns the tick observes it.
-fun walk_tree(
+fun wlk_tr(
     nodes: &Table<u64, PayoutNode>,
     root: Option<u64>,
     pricer: &Pricer,
@@ -729,7 +745,7 @@ fun walk_tree(
     let tick = *root.borrow();
     let node = nodes[tick];
 
-    let (left_start, left_end) = walk_tree(
+    let (left_start, left_end) = wlk_tr(
         nodes,
         node.left,
         pricer,
@@ -775,7 +791,7 @@ fun walk_tree(
         };
     };
 
-    let (right_start, right_end) = walk_tree(
+    let (right_start, right_end) = wlk_tr(
         nodes,
         node.right,
         pricer,
@@ -786,43 +802,50 @@ fun walk_tree(
     (start_total + left_start + right_start, end_total + left_end + right_end)
 }
 
-fun resummarize(nodes: &mut Table<u64, PayoutNode>, tick: u64, mut node: PayoutNode) {
-    let (left, left_height) = tree_facts(nodes, node.left);
-    let (right, right_height) = tree_facts(nodes, node.right);
-    let boundary = bound_sum(node.local_start, node.local_end);
-    node.summary = combine(combine(left, boundary), right);
+/// resummarize
+fun resum(nodes: &mut Table<u64, PayoutNode>, tick: u64, mut node: PayoutNode) {
+    let (left, left_height) = tr_fct(nodes, node.left);
+    let (right, right_height) = tr_fct(nodes, node.right);
+    let boundary = bnd_sm(node.local_start, node.local_end);
+    node.summary = comb(comb(left, boundary), right);
     node.height = 1 + left_height.max(right_height);
     *nodes.borrow_mut(tick) = node;
 }
 
+/// tree_facts
+///
 /// Summary and height of one child in a single table read. Every re-summarize
 /// needs both, and each child load is a dynamic-field access — reading the two
 /// fields separately doubled the loads on the hottest path in the module.
-fun tree_facts(nodes: &Table<u64, PayoutNode>, root: Option<u64>): (PayoutSummary, u64) {
-    if (root.is_none()) return (zero_summary(), 0);
+fun tr_fct(nodes: &Table<u64, PayoutNode>, root: Option<u64>): (PayoutSummary, u64) {
+    if (root.is_none()) return (zr_sum(), 0);
     let node = nodes[*root.borrow()];
     (node.summary, node.height)
 }
 
-fun tree_sum(nodes: &Table<u64, PayoutNode>, root: Option<u64>): PayoutSummary {
-    if (root.is_none()) return zero_summary();
+/// tree_summary
+fun tr_sum(nodes: &Table<u64, PayoutNode>, root: Option<u64>): PayoutSummary {
+    if (root.is_none()) return zr_sum();
     nodes[*root.borrow()].summary
 }
 
-fun tree_height(nodes: &Table<u64, PayoutNode>, root: Option<u64>): u64 {
+/// tree_height
+fun tr_ht(nodes: &Table<u64, PayoutNode>, root: Option<u64>): u64 {
     if (root.is_none()) return 0;
     nodes[*root.borrow()].height
 }
 
-fun bound_sum(start: u64, end: u64): PayoutSummary {
+/// boundary_summary
+fun bnd_sm(start: u64, end: u64): PayoutSummary {
     PayoutSummary {
         start,
         end,
-        max_payout_prefix_gain: pos_delta(start, end, 0),
+        max_payout_prefix_gain: ps_dlt(start, end, 0),
     }
 }
 
-fun zero_summary(): PayoutSummary {
+/// zero_summary
+fun zr_sum(): PayoutSummary {
     PayoutSummary {
         start: 0,
         end: 0,
@@ -830,8 +853,9 @@ fun zero_summary(): PayoutSummary {
     }
 }
 
-fun combine(left: PayoutSummary, right: PayoutSummary): PayoutSummary {
-    let right_gain_after_left = pos_delta(
+/// combine
+fun comb(left: PayoutSummary, right: PayoutSummary): PayoutSummary {
+    let right_gain_after_left = ps_dlt(
         left.start,
         left.end,
         right.max_payout_prefix_gain,
@@ -844,34 +868,42 @@ fun combine(left: PayoutSummary, right: PayoutSummary): PayoutSummary {
     }
 }
 
-fun pos_delta(start: u64, end: u64, gain: u64): u64 {
+/// position_delta
+fun ps_dlt(start: u64, end: u64, gain: u64): u64 {
     (start + gain).saturating_sub(end)
 }
 
-fun empty_node(node: PayoutNode): bool {
+/// is_empty_node
+fun emp_nd(node: PayoutNode): bool {
     node.local_start == 0 && node.local_end == 0
 }
 
+/// capture
+///
 /// Copy live terms into the shadow before the first mutation under the active
 /// generation; a node already stamped with it (captured, or created under it
 /// with the zero shadows that mean "not in the snapshot") is left alone.
-fun capture(node: &mut PayoutNode, snapshot_seq: u64) {
+fun captr(node: &mut PayoutNode, snapshot_seq: u64) {
     if (snapshot_seq == 0 || node.snapshot_seq == snapshot_seq) return;
     node.snapshot_local_start = node.local_start;
     node.snapshot_local_end = node.local_end;
     node.snapshot_seq = snapshot_seq;
 }
 
+/// snapshot_keeps
+///
 /// Whether the active generation still needs this node: a nonzero shadow the
 /// frozen walk has yet to read. A stale generation's shadow retains nothing.
-fun snap_keeps(node: &PayoutNode, snapshot_seq: u64): bool {
+fun snp_kp(node: &PayoutNode, snapshot_seq: u64): bool {
     snapshot_seq != 0
         && node.snapshot_seq == snapshot_seq
         && (node.snapshot_local_start != 0 || node.snapshot_local_end != 0)
 }
 
+/// find_husks
+///
 /// Collect every live-zero tick (husks) that no waiting order pins, in order.
-fun find_husks(
+fun fnd_hk(
     nodes: &Table<u64, PayoutNode>,
     root: Option<u64>,
     pins: &VecMap<u64, u64>,
@@ -880,9 +912,9 @@ fun find_husks(
     if (root.is_none()) return;
     let tick = *root.borrow();
     let node = nodes[tick];
-    find_husks(nodes, node.left, pins, husks);
-    if (empty_node(node) && !pins.contains(&tick)) husks.push_back(tick);
-    find_husks(nodes, node.right, pins, husks);
+    fnd_hk(nodes, node.left, pins, husks);
+    if (emp_nd(node) && !pins.contains(&tick)) husks.push_back(tick);
+    fnd_hk(nodes, node.right, pins, husks);
 }
 
 /// Remove the husk at `tick`, rejoining and rebalancing as an emptying
@@ -892,14 +924,14 @@ fun detach_tick(nodes: &mut Table<u64, PayoutNode>, root: Option<u64>, tick: u64
     let mut node = nodes[root_tick];
     if (tick == root_tick) {
         let _removed = nodes.remove(root_tick);
-        return join_trees(nodes, node.left, node.right)
+        return jn_tr(nodes, node.left, node.right)
     };
     if (tick < root_tick) {
         node.left = detach_tick(nodes, node.left, tick);
     } else {
         node.right = detach_tick(nodes, node.right, tick);
     };
-    option::some(rebalance(nodes, root_tick, node))
+    option::some(rebal(nodes, root_tick, node))
 }
 
 fun apply_net(value: &mut u64, delta: u64, add: bool) {
@@ -960,7 +992,7 @@ fun assert_subtree_invariant(
     lower: u64,
     upper: u64,
 ): (u64, PayoutSummary, u64) {
-    if (root.is_none()) return (0, zero_summary(), 0);
+    if (root.is_none()) return (0, zr_sum(), 0);
 
     let tick = *root.borrow();
     assert!(tick > lower && tick < upper);
@@ -983,8 +1015,8 @@ fun assert_subtree_invariant(
     assert!(taller - left_height.min(right_height) <= 1);
     assert!(node.height == 1 + taller);
 
-    let boundary = bound_sum(node.local_start, node.local_end);
-    let summary = combine(combine(left_summary, boundary), right_summary);
+    let boundary = bnd_sm(node.local_start, node.local_end);
+    let summary = comb(comb(left_summary, boundary), right_summary);
     assert!(node.summary.start == summary.start);
     assert!(node.summary.end == summary.end);
     assert!(node.summary.max_payout_prefix_gain == summary.max_payout_prefix_gain);

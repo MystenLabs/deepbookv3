@@ -3,7 +3,7 @@
 
 /// `ProtocolConfig` gates added for delayed execution: the flush-operator
 /// allowlist (add, remove, read, and the package `chk_op`), the
-/// freeze-blind `chk_floor`, the `chk_cutover` check of the version watermark
+/// freeze-blind `chk_floor`, the `ck_cov` check of the version watermark
 /// against the fixed v4 cutover, and the `FlushOperatorUpdated` event layout.
 #[test_only]
 module deepbook_predict::delayed_execution_gate_tests;
@@ -226,7 +226,7 @@ fun assert_cutover_reached_at_current_version() {
     let (scenario, admin_cap, config_id, clock) = new_shared_config();
     let config = scenario.take_shared_by_id<ProtocolConfig>(config_id);
 
-    config.chk_cutover();
+    config.ck_cov();
 
     assert_eq!(config.version_watermark(), constants::current_version!());
     finish(scenario, admin_cap, config, clock);
@@ -239,7 +239,7 @@ fun assert_cutover_reached_one_version_below_aborts() {
     let (scenario, _admin_cap, config_id, _clock) = new_shared_config();
     let mut config = scenario.take_shared_by_id<ProtocolConfig>(config_id);
     config.set_version_watermark_for_testing(V4_CUTOVER - 1);
-    config.chk_cutover();
+    config.ck_cov();
     abort 999
 }
 
@@ -255,9 +255,9 @@ fun the_cutover_is_the_fixed_v4_floor() {
     assert_eq!(constants::cutover_version!(), V4_CUTOVER);
 
     config.set_version_watermark_for_testing(V4_CUTOVER);
-    config.chk_cutover();
+    config.ck_cov();
     config.set_version_watermark_for_testing(constants::current_version!() + 1);
-    config.chk_cutover();
+    config.ck_cov();
 
     assert_eq!(config.version_watermark(), constants::current_version!() + 1);
     finish(scenario, admin_cap, config, clock);
@@ -270,7 +270,7 @@ fun bump_version_watermark_reaches_the_cutover() {
     config.set_version_watermark_for_testing(constants::current_version!() - 1);
 
     config.bump_version_watermark(&admin_cap);
-    config.chk_cutover();
+    config.ck_cov();
 
     assert_eq!(config.version_watermark(), constants::current_version!());
     finish(scenario, admin_cap, config, clock);

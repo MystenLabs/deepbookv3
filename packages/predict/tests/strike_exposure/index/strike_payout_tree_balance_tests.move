@@ -81,7 +81,7 @@ fun build_checked(ticks: vector<u64>, ctx: &mut TxContext): StrikePayoutTree {
 /// Settlement above every boundary: every `(tick, +inf]` range is in the money, so
 /// the liability is one `QUANTITY` per surviving boundary.
 fun settled_above_all(tree: &StrikePayoutTree): u64 {
-    tree.liab_at(constants::pos_inf_tick!() - 1, 1)
+    tree.lb_at(constants::pos_inf_tick!() - 1, 1)
 }
 
 #[test]
@@ -141,7 +141,7 @@ fun outside_in_inserts_stay_balanced() {
 /// EQUAL in height. That tie must take the single rotation: the double leaves the
 /// demoted child holding a two-level gap that nothing goes back to fix. Only a
 /// removal produces the tie, so no insert-only fixture distinguishes `>` from
-/// `>=` in `rebalance`'s inner-rotation condition.
+/// `>=` in `rebal`'s inner-rotation condition.
 fun delete_induced_height_tie_takes_the_single_rotation() {
     let mut ctx = tx_context::dummy();
     let mut tree = strike_payout_tree::new(&mut ctx);
@@ -268,7 +268,7 @@ fun interleaved_churn_preserves_the_invariant() {
 
 #[test]
 /// Draining every boundary must leave the tree genuinely empty, including the
-/// root-removal case where `join_trees` has to produce a new root.
+/// root-removal case where `jn_tr` has to produce a new root.
 fun draining_every_boundary_empties_the_tree() {
     let mut ctx = tx_context::dummy();
     let ticks = SKEWED_TICKS;

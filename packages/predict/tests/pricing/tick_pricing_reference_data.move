@@ -39,7 +39,7 @@ public fun expiry_ms(): u64 { 240_000 }
 /// SVI source timestamp, the roll-down anchor (the fixture clock at seeding).
 public fun svi_source_timestamp_ms(): u64 { 120_000 }
 
-/// Block Scholes spot and forward seeded at enqueue (basis 1.005).
+/// Block Scholes spot and forward seeded at enq (basis 1.005).
 public fun bs_spot(): u64 { 100_000_000_000 }
 
 public fun bs_forward(): u64 { 100_500_000_000 }
