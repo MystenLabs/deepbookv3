@@ -4,7 +4,8 @@
 /// Protocol-wide configuration and flow gates for Predict.
 ///
 /// This shared object owns the admin-tunable config structs, the fee-incentive
-/// subsidy, live-target, and lifetime-cap rates, the fee-band template, the trading pause gate, the
+/// subsidy, live-target, and lifetime-cap rates, the fee-band template, per-underlying fee
+/// schedules, the trading pause gate, the
 /// protocol-wide emergency freeze, the version watermark (reaching
 /// `constants::cutover_version!()` is also the delayed-execution cutover), the allowlists of
 /// operators that may finish an LP flush and of the order-flow companion witness
@@ -50,6 +51,7 @@ const EEwmaRetired: u64 = 14;
 const EOrderFlowNotAllowed: u64 = 15;
 const EBuilderFeeCutoverNotReached: u64 = 16;
 const ESettledRedeemRetired: u64 = 17;
+const EUnderlyingFeesCutoverNotReached: u64 = 18;
 
 /// Shared protocol policy and config state.
 public struct ProtocolConfig has key {
@@ -141,7 +143,8 @@ public struct SettledRedeemKeepersKey() has copy, drop, store;
 /// subsidy rate. The rate became admin-tunable after deploy, so it lives off the
 /// struct layout; an absent field reads as
 /// `config_constants::default_fee_incentive_subsidy_rate`, the fixed rate earlier
-/// package versions charged, so no migration step is needed.
+/// package versions charged, so no migration step is needed. An underlying with its own
+/// fee schedule uses that schedule's rate instead (`fee_incentive_subsidy_rate_for`).
 public struct FeeIncentiveSubsidyRateKey() has copy, drop, store;
 
 /// Dynamic-field key on `ProtocolConfig` for the admin-set `u64` fee-incentive live
@@ -177,6 +180,21 @@ public struct BuilderFeeCapKey() has copy, drop, store;
 /// `config_constants::chk_bands`). An absent field charges every price 1x.
 public struct FeeBandsKey() has copy, drop, store;
 
+/// Dynamic-field key on `ProtocolConfig` for one Propbook underlying's own fee
+/// terms, a `vector<u64>` of `[base_fee, min_fee, expiry_fee_window_ms,
+/// expiry_fee_max_multiplier, fee_incentive_subsidy_rate, min_entry_probability,
+/// max_entry_probability]`. A market created on that underlying snapshots the fee
+/// terms and the entry band in place of the template's, and its mints use the subsidy
+/// rate in place of the global one. An absent field means the template's terms and
+/// the global subsidy rate. The layout is append-only: a later version adds a term at
+/// the end and reads it only from a vector long enough to hold it.
+public struct UnderlyingFeesKey(u32) has copy, drop, store;
+
+/// Dynamic-field key on `ProtocolConfig` for one Propbook underlying's own fee bands,
+/// in the `set_template_fee_bands` layout and possibly empty. Present exactly when
+/// `UnderlyingFeesKey` is, and copied onto new markets in place of the template's.
+public struct UnderlyingFeeBandsKey(u32) has copy, drop, store;
+
 // === Public Functions ===
 
 /// Return the protocol config object ID for external discovery and PTB construction.
@@ -208,15 +226,30 @@ public fun referral_fee_rate(config: &ProtocolConfig): u64 {
     config.referral_fee_rate
 }
 
-/// Return the live fee-incentive subsidy rate: the fraction of each mint's trading
-/// fee paid from the market's sponsor-funded fee-incentive balance, in
-/// FLOAT_SCALING. `public` for SDK and devInspect reads: the quote already reports
-/// the subsidy it applied, but a client needs the rate to explain it.
+/// Return the global fee-incentive subsidy rate: the fraction of each mint's trading
+/// fee paid from the market's sponsor-funded fee-incentive balance, in FLOAT_SCALING,
+/// on underlyings without their own fee schedule. `public` for SDK and devInspect
+/// reads. A market's mints use `fee_incentive_subsidy_rate_for`, which also covers an
+/// underlying's own rate.
 public fun fee_incentive_subsidy_rate(config: &ProtocolConfig): u64 {
     config.u64_or(
         FeeIncentiveSubsidyRateKey(),
         config_constants::default_fee_incentive_subsidy_rate!(),
     )
+}
+
+/// The fee-incentive subsidy rate mints on `propbook_underlying_id` use: its own
+/// when it has a fee schedule, otherwise the global rate. For PTB and devInspect
+/// quotes of a market's subsidy.
+public fun fee_incentive_subsidy_rate_for(
+    config: &ProtocolConfig,
+    propbook_underlying_id: u32,
+): u64 {
+    let key = UnderlyingFeesKey(propbook_underlying_id);
+    if (config.id.exists_(key)) {
+        let fees: &vector<u64> = config.id.borrow(key);
+        fees[4]
+    } else config.fee_incentive_subsidy_rate()
 }
 
 /// Return the builder fee cap: the most a trade's builder fee can charge per
@@ -280,7 +313,8 @@ public fun version_watermark(config: &ProtocolConfig): u64 {
     config.version_watermark
 }
 
-/// Set the base fee multiplier snapshotted by newly created expiry markets.
+/// Set the base fee multiplier snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_base_fee(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -295,7 +329,8 @@ public fun set_template_base_fee(
     );
 }
 
-/// Replace the fee-band template snapshotted by newly created expiry markets:
+/// Replace the fee-band template snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`):
 /// flat `[low, high, multiplier]` triples, in FLOAT_SCALING. A trade whose
 /// contract price is in `[low, high)` pays its trading fee times the multiplier.
 /// Empty clears the template. Markets already created keep their copy.
@@ -314,7 +349,8 @@ public fun set_template_fee_bands(
     if (!bands.is_empty()) config.id.add(FeeBandsKey(), bands);
 }
 
-/// Set the minimum fee floor snapshotted by newly created expiry markets.
+/// Set the minimum fee floor snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_min_fee(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -329,7 +365,8 @@ public fun set_template_min_fee(
     );
 }
 
-/// Set the expiry-fee ramp window snapshotted by newly created expiry markets.
+/// Set the expiry-fee ramp window snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_expiry_fee_window_ms(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -344,7 +381,8 @@ public fun set_template_expiry_fee_window_ms(
     );
 }
 
-/// Set the expiry-fee max multiplier snapshotted by newly created expiry markets.
+/// Set the expiry-fee max multiplier snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_expiry_fee_max_multiplier(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -390,7 +428,8 @@ public fun set_template_inventory_impact_max_rate(
     );
 }
 
-/// Set the minimum raw entry probability snapshotted by newly created expiry markets.
+/// Set the minimum raw entry probability snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_min_entry_probability(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -405,7 +444,8 @@ public fun set_template_min_entry_probability(
     );
 }
 
-/// Set the maximum raw entry probability snapshotted by newly created expiry markets.
+/// Set the maximum raw entry probability snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_max_entry_probability(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -418,6 +458,72 @@ public fun set_template_max_entry_probability(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
     );
+}
+
+/// Set `propbook_underlying_id`'s own fee schedule, replacing any it had. Markets
+/// created on it from now on snapshot this base fee, minimum fee, expiry-fee ramp,
+/// entry band and fee bands in place of the template's, and markets already created
+/// keep theirs. The subsidy rate applies at once to every mint on that underlying, like
+/// `set_fee_incentive_subsidy_rate`. While the schedule is set, the template setters and
+/// the global subsidy rate no longer reach the underlying. Each value has its template
+/// setter's bounds, and the entry band is checked as a pair. Empty `fee_bands` means no
+/// bands, not the template's.
+///
+/// Aborts until the version watermark reaches `constants::underlying_fees_version!()`.
+public fun set_underlying_fees(
+    config: &mut ProtocolConfig,
+    _admin_cap: &AdminCap,
+    propbook_underlying_id: u32,
+    base_fee: u64,
+    min_fee: u64,
+    expiry_fee_window_ms: u64,
+    expiry_fee_max_multiplier: u64,
+    fee_incentive_subsidy_rate: u64,
+    min_entry_probability: u64,
+    max_entry_probability: u64,
+    fee_bands: vector<u64>,
+    clock: &Clock,
+) {
+    config.chk_version();
+    assert!(
+        config.version_watermark >= constants::underlying_fees_version!(),
+        EUnderlyingFeesCutoverNotReached,
+    );
+    config_constants::ck_bas(base_fee);
+    config_constants::ck_mfe(min_fee);
+    config_constants::ck_win(expiry_fee_window_ms);
+    config_constants::ck_mul(expiry_fee_max_multiplier);
+    config_constants::ck_sub(fee_incentive_subsidy_rate);
+    strike_exposure_config::ck_ent(min_entry_probability, max_entry_probability);
+    config_constants::chk_bands(&fee_bands);
+    config.put_uf(
+        propbook_underlying_id,
+        vector[
+            base_fee,
+            min_fee,
+            expiry_fee_window_ms,
+            expiry_fee_max_multiplier,
+            fee_incentive_subsidy_rate,
+            min_entry_probability,
+            max_entry_probability,
+        ],
+        fee_bands,
+        clock,
+    );
+}
+
+/// Remove `propbook_underlying_id`'s own fee schedule: its mints use the global
+/// subsidy rate at once, and markets created on it from now on take the template's
+/// fees, entry band and fee bands again. Does nothing, and emits nothing, when it has
+/// no schedule.
+public fun remove_underlying_fees(
+    config: &mut ProtocolConfig,
+    _admin_cap: &AdminCap,
+    propbook_underlying_id: u32,
+    clock: &Clock,
+) {
+    config.chk_version();
+    config.put_uf(propbook_underlying_id, vector[], vector[], clock);
 }
 
 /// Select which source the live forward is built from: `true` carries the Block
@@ -712,11 +818,13 @@ public fun set_referral_fee_rate(config: &mut ProtocolConfig, _admin_cap: &Admin
 }
 
 /// Set the fraction of each mint's trading fee paid from the market's sponsor-funded
-/// fee-incentive balance. Read live at mint time, so the new rate applies to the next
-/// mint on every market, including markets already trading; `0` stops incentives
-/// from being spent without moving them. The subsidy never changes the trading fee
-/// charged, only how much of it the trader pays; on a referred mint the referral is
-/// computed on the trader-paid part, so a higher rate also shrinks the referral.
+/// fee-incentive balance, for every underlying without its own fee schedule
+/// (`set_underlying_fees`). One with a schedule uses that schedule's rate. Read live at
+/// mint time, so the new rate applies to the next mint on every such market, including
+/// markets already trading, and `0` stops their incentives from being spent without
+/// moving them. The subsidy never changes the trading fee charged, only how much of
+/// it the trader pays; on a referred mint the referral is computed on the trader-paid
+/// part, so a higher rate also shrinks the referral.
 ///
 /// Binds every mint only once the version watermark has retired package versions
 /// older than 4: those compiled in a fixed 20% and never read this rate, so until
@@ -905,6 +1013,23 @@ public(package) fun se_snp(config: &ProtocolConfig): StrikeExposureConfig {
     strike_exposure_config::snapshot(&config.strike_exposure_template_config)
 }
 
+/// strike_exposure_snapshot_for_underlying
+///
+/// The template snapshot for a new market on `propbook_underlying_id`, with that
+/// underlying's own fee terms and entry band in place of the template's when it has
+/// them.
+public(package) fun se_for(
+    config: &ProtocolConfig,
+    propbook_underlying_id: u32,
+): StrikeExposureConfig {
+    let mut snapshot = config.se_snp();
+    let key = UnderlyingFeesKey(propbook_underlying_id);
+    if (config.id.exists_(key)) {
+        snapshot.st_tms(config.id.borrow(key));
+    };
+    snapshot
+}
+
 /// fee_band_multiplier
 ///
 /// The multiplier of the band on `id` holding `price`, in FLOAT_SCALING; 1.0
@@ -923,13 +1048,15 @@ public(package) fun bnd_ml(id: &UID, price: u64): u64 {
 
 /// copy_fee_bands_to
 ///
-/// Copy the fee-band template onto a new market's `id`. A market keeps its
-/// copy for life, so a template change applies only to markets created after it.
-public(package) fun bnd_to(config: &ProtocolConfig, id: &mut UID) {
-    if (config.id.exists_(FeeBandsKey())) {
-        let bands: vector<u64> = *config.id.borrow(FeeBandsKey());
-        id.add(FeeBandsKey(), bands);
-    }
+/// Copy the fee bands for `propbook_underlying_id` onto a new market's `id`: the
+/// underlying's own when it has a fee schedule, otherwise the template's. A market
+/// keeps its copy for life, so a change applies only to markets created after it.
+public(package) fun bnd_to(config: &ProtocolConfig, propbook_underlying_id: u32, id: &mut UID) {
+    let own = UnderlyingFeeBandsKey(propbook_underlying_id);
+    let bands: vector<u64> = if (config.id.exists_(own)) *config.id.borrow(own)
+    else if (config.id.exists_(FeeBandsKey())) *config.id.borrow(FeeBandsKey())
+    else vector[];
+    if (!bands.is_empty()) id.add(FeeBandsKey(), bands);
 }
 
 #[test_only]
@@ -1122,6 +1249,28 @@ fun rt_upd(config: &ProtocolConfig, clock: &Clock) {
         config.fee_incentive_lifetime_cap_rate(),
         clock.timestamp_ms(),
     );
+}
+
+/// put_underlying_fees
+fun put_uf(
+    config: &mut ProtocolConfig,
+    propbook_underlying_id: u32,
+    fees: vector<u64>,
+    fee_bands: vector<u64>,
+    clock: &Clock,
+) {
+    let key = UnderlyingFeesKey(propbook_underlying_id);
+    let bands_key = UnderlyingFeeBandsKey(propbook_underlying_id);
+    let had = config.id.exists_(key);
+    if (had) {
+        let _: vector<u64> = config.id.remove(key);
+        let _: vector<u64> = config.id.remove(bands_key);
+    };
+    if (!fees.is_empty()) {
+        config.id.add(key, fees);
+        config.id.add(bands_key, fee_bands);
+    } else if (!had) return;
+    config_events::uf_upd(propbook_underlying_id, fees, fee_bands, clock.timestamp_ms());
 }
 
 /// u64_field_or_default

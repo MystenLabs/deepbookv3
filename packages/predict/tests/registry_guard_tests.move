@@ -65,6 +65,26 @@ const WHOLE_PROBABILITY: u64 = 1_000_000_000;
 // tick_size, admission_tick_size, max_expiry_allocation, initial_expiry_cash,
 // backing_buffer_lambda, base_fee and min_fee.
 const U64_FIELDS_BEFORE_BAND: u64 = 8;
+// The same fields before base_fee.
+const U64_FIELDS_BEFORE_FEES: u64 = 6;
+// base_fee through expiry_fee_max_multiplier.
+const CREATED_TERMS: u64 = 6;
+const THREE_MINUTES_MS: u64 = 180_000;
+// The shipped template's fee terms, written out: a 0.1 base fee, a 0.022 minimum
+// fee, and a one-day ramp window to 1x (no ramp).
+const TEMPLATE_BASE_FEE: u64 = 100_000_000;
+const TEMPLATE_MIN_FEE: u64 = 22_000_000;
+const TEMPLATE_WINDOW_MS: u64 = 86_400_000;
+const TEMPLATE_MULTIPLIER: u64 = 1_000_000_000;
+// An underlying's own fee schedule, every term unlike the template's: base fee 0.1856,
+// minimum fee 0.049, a 60 s ramp to 1.5x, a 10% subsidy rate and a [15c, 85c] band.
+const OWN_BASE_FEE: u64 = 185_600_000;
+const OWN_MIN_FEE: u64 = 49_000_000;
+const OWN_WINDOW_MS: u64 = 60_000;
+const OWN_MULTIPLIER: u64 = 1_500_000_000;
+const OWN_RATE: u64 = 100_000_000;
+const OWN_MIN_PROBABILITY: u64 = 150_000_000;
+const OWN_MAX_PROBABILITY: u64 = 850_000_000;
 
 // === builder_code owner guard ===
 
@@ -835,6 +855,128 @@ fun create_expiry_market_with_band_never_loosens_the_template() {
     scenario.end();
 }
 
+/// A market created after its underlying gets a fee schedule copies that schedule's
+/// fee terms and entry band, and reports them, while a market created before keeps
+/// the template's. Narrowing then works inside the underlying's band.
+#[test]
+fun a_fee_schedule_reaches_only_markets_created_after_it() {
+    let (
+        mut scenario,
+        mut reg,
+        mut vault,
+        oracle_registry,
+        mut config,
+        lifecycle_cap,
+        admin_cap,
+        clock,
+    ) = setup_bound_creation_context(WINDOW_SIZE_THREE);
+    let before_id = reg.create_and_share_expiry_market_at(
+        &mut vault,
+        &config,
+        &oracle_registry,
+        &lifecycle_cap,
+        test_constants::propbook_underlying_id(),
+        market_manager::cadence_one_minute!(),
+        ONE_MINUTE_MS,
+        &clock,
+        scenario.ctx(),
+    );
+    config.set_underlying_fees(
+        &admin_cap,
+        test_constants::propbook_underlying_id(),
+        OWN_BASE_FEE,
+        OWN_MIN_FEE,
+        OWN_WINDOW_MS,
+        OWN_MULTIPLIER,
+        OWN_RATE,
+        OWN_MIN_PROBABILITY,
+        OWN_MAX_PROBABILITY,
+        vector[],
+        &clock,
+    );
+    let after_id = reg.create_and_share_expiry_market_at(
+        &mut vault,
+        &config,
+        &oracle_registry,
+        &lifecycle_cap,
+        test_constants::propbook_underlying_id(),
+        market_manager::cadence_one_minute!(),
+        TWO_MINUTES_MS,
+        &clock,
+        scenario.ctx(),
+    );
+    // A floor below the underlying's 15c keeps 15c, and the 40c cap narrows it.
+    reg.create_and_share_expiry_market_with_band(
+        &mut vault,
+        &config,
+        &oracle_registry,
+        &lifecycle_cap,
+        test_constants::propbook_underlying_id(),
+        market_manager::cadence_one_minute!(),
+        option::some(THREE_MINUTES_MS),
+        BELOW_DEFAULT_MIN_PROBABILITY,
+        BAND_MAX_PROBABILITY,
+        &clock,
+        scenario.ctx(),
+    );
+
+    let created = event::events_by_type<MarketCreated>();
+    assert_eq!(created.length(), 3);
+    assert_eq!(
+        created_terms(&created[0]),
+        vector[
+            TEMPLATE_BASE_FEE,
+            TEMPLATE_MIN_FEE,
+            DEFAULT_MIN_PROBABILITY,
+            DEFAULT_MAX_PROBABILITY,
+            TEMPLATE_WINDOW_MS,
+            TEMPLATE_MULTIPLIER,
+        ],
+    );
+    assert_eq!(
+        created_terms(&created[1]),
+        vector[
+            OWN_BASE_FEE,
+            OWN_MIN_FEE,
+            OWN_MIN_PROBABILITY,
+            OWN_MAX_PROBABILITY,
+            OWN_WINDOW_MS,
+            OWN_MULTIPLIER,
+        ],
+    );
+    assert_eq!(
+        created_terms(&created[2]),
+        vector[
+            OWN_BASE_FEE,
+            OWN_MIN_FEE,
+            OWN_MIN_PROBABILITY,
+            BAND_MAX_PROBABILITY,
+            OWN_WINDOW_MS,
+            OWN_MULTIPLIER,
+        ],
+    );
+
+    // The stored floors match what the events report.
+    return_shared(vault);
+    scenario.next_tx(test_constants::admin());
+    let before = scenario.take_shared_by_id<ExpiryMarket>(before_id);
+    let after = scenario.take_shared_by_id<ExpiryMarket>(after_id);
+    let (_, _, before_floor) = before.order_flow_state();
+    let (_, _, after_floor) = after.order_flow_state();
+    assert_eq!(before_floor, DEFAULT_MIN_PROBABILITY);
+    assert_eq!(after_floor, OWN_MIN_PROBABILITY);
+    return_shared(before);
+    return_shared(after);
+
+    clock.destroy_for_testing();
+    return_shared(config);
+    return_shared(oracle_registry);
+    return_shared(reg);
+    lifecycle_cap.destroy();
+    destroy(admin_cap);
+    scenario.end();
+}
+
 #[test, expected_failure(abort_code = strike_exposure_config::EInvalidEntryProbabilityBound)]
 fun create_expiry_market_with_band_outside_the_template_aborts() {
     let (
@@ -1292,6 +1434,17 @@ fun created_band(created: &MarketCreated): (u64, u64) {
     let min = fields.peel_u64();
     let max = fields.peel_u64();
     (min, max)
+}
+
+/// A `MarketCreated`'s `[base_fee, min_fee, min_entry_probability,
+/// max_entry_probability, expiry_fee_window_ms, expiry_fee_max_multiplier]`.
+fun created_terms(created: &MarketCreated): vector<u64> {
+    let mut fields = bcs::new(std::bcs::to_bytes(created));
+    fields.peel_address();
+    fields.peel_address();
+    fields.peel_u32();
+    U64_FIELDS_BEFORE_FEES.do!(|_| { fields.peel_u64(); });
+    vector::tabulate!(CREATED_TERMS, |_| fields.peel_u64())
 }
 
 fun assert_market_id(reg: &Registry, expiry: u64, expected_id: ID) {
