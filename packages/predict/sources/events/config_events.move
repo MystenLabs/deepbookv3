@@ -254,6 +254,7 @@ public(package) fun emit_ewma_config_updated(
     });
 }
 
+/// emit_plp_fee_rates_updated
 public(package) fun fe_upd(
     plp_supply_fee_rate: u64,
     plp_withdraw_fee_rate: u64,
@@ -270,6 +271,7 @@ public(package) fun nt_upd(no_trade_window_ms: u64, onchain_timestamp_ms: u64) {
     event::emit(NoTradeWindowUpdated { no_trade_window_ms, onchain_timestamp_ms });
 }
 
+/// emit_fee_incentive_subsidy_rate_updated
 public(package) fun sb_upd(fee_incentive_subsidy_rate: u64, onchain_timestamp_ms: u64) {
     event::emit(FeeIncentiveSubsidyRateUpdated {
         fee_incentive_subsidy_rate,
@@ -281,10 +283,12 @@ public(package) fun bc_upd(builder_fee_cap: u64, onchain_timestamp_ms: u64) {
     event::emit(BuilderFeeCapUpdated { builder_fee_cap, onchain_timestamp_ms });
 }
 
+/// emit_fee_bands_updated
 public(package) fun bd_upd(bands: vector<u64>, onchain_timestamp_ms: u64) {
     event::emit(FeeBandsUpdated { bands, onchain_timestamp_ms });
 }
 
+/// emit_underlying_fees_updated
 public(package) fun uf_upd(
     propbook_underlying_id: u32,
     fees: vector<u64>,
@@ -299,6 +303,7 @@ public(package) fun uf_upd(
     });
 }
 
+/// emit_fee_incentive_allocation_rates_updated
 public(package) fun rt_upd(
     fee_incentive_live_target_rate: u64,
     fee_incentive_lifetime_cap_rate: u64,
@@ -311,6 +316,7 @@ public(package) fun rt_upd(
     });
 }
 
+/// emit_trading_paused_updated
 public(package) fun ps_upd(protocol_config_id: ID, paused: bool) {
     event::emit(TradingPausedUpdated {
         protocol_config_id,
@@ -318,6 +324,7 @@ public(package) fun ps_upd(protocol_config_id: ID, paused: bool) {
     });
 }
 
+/// emit_protocol_frozen_updated
 public(package) fun fz_upd(protocol_config_id: ID, frozen: bool) {
     event::emit(ProtocolFrozenUpdated {
         protocol_config_id,
@@ -325,6 +332,7 @@ public(package) fun fz_upd(protocol_config_id: ID, frozen: bool) {
     });
 }
 
+/// emit_order_flow_updated
 public(package) fun fl_upd(order_flow: TypeName, enabled: bool, onchain_timestamp_ms: u64) {
     event::emit(OrderFlowUpdated { order_flow, enabled, onchain_timestamp_ms });
 }
@@ -333,6 +341,7 @@ public(package) fun op_upd(operator: address, added: bool, onchain_timestamp_ms:
     event::emit(FlushOperatorUpdated { operator, added, onchain_timestamp_ms });
 }
 
+/// emit_market_created
 public(package) fun mk_new(
     expiry_market_id: ID,
     pool_vault_id: ID,
@@ -370,6 +379,7 @@ public(package) fun mk_new(
     });
 }
 
+/// emit_cadence_config_updated
 public(package) fun cd_upd(
     registry_id: ID,
     propbook_underlying_id: u32,
@@ -392,10 +402,12 @@ public(package) fun cd_upd(
     });
 }
 
+/// emit_cadence_added
 public(package) fun cd_add(registry_id: ID, cadence_id: u8, period_ms: u64) {
     event::emit(CadenceAdded { registry_id, cadence_id, period_ms });
 }
 
+/// emit_expiry_market_mint_paused_updated
 public(package) fun mk_ps(expiry_market_id: ID, paused: bool) {
     event::emit(ExpiryMarketMintPausedUpdated {
         expiry_market_id,
@@ -403,6 +415,7 @@ public(package) fun mk_ps(expiry_market_id: ID, paused: bool) {
     });
 }
 
+/// emit_reference_tick_set
 public(package) fun rf_set(
     expiry_market_id: ID,
     propbook_underlying_id: u32,
@@ -421,6 +434,7 @@ public(package) fun rf_set(
     });
 }
 
+/// emit_market_settled
 public(package) fun mk_stl(
     expiry_market_id: ID,
     propbook_underlying_id: u32,

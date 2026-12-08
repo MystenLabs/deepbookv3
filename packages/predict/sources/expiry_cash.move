@@ -58,6 +58,8 @@ public(package) fun receive(cash: &mut ExpiryCash, funds: Balance<USDC>) {
     cash.cash_balance.join(funds);
 }
 
+/// free_surplus
+///
 /// Release caller-approved surplus while preserving payout and escrow backing.
 public(package) fun fr_sur(
     cash: &mut ExpiryCash,
@@ -69,6 +71,8 @@ public(package) fun fr_sur(
     cash.cash_balance.split(amount)
 }
 
+/// pay_out
+///
 /// Pay an already-authorized payout or cash release.
 ///
 /// The caller owns the surrounding liability transition and the post-payment
@@ -78,12 +82,16 @@ public(package) fun p_out(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
     cash.cash_balance.split(amount)
 }
 
+/// add_impact_escrow
+///
 /// Reserve a charge already received with the mint payment. It remains part of
 /// `cash_balance`, but cannot be swept or counted in NAV while live.
 public(package) fun add_im(cash: &mut ExpiryCash, amount: u64) {
     cash.inventory_impact_reserve = cash.inventory_impact_reserve + amount;
 }
 
+/// pay_impact_rebate
+///
 /// Pay an inventory-impact rebate exclusively from its isolated escrow.
 public(package) fun pay_rb(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
     assert!(amount <= cash.inventory_impact_reserve, EInventoryImpactRebateExceedsReserve);
@@ -91,6 +99,8 @@ public(package) fun pay_rb(cash: &mut ExpiryCash, amount: u64): Balance<USDC> {
     cash.p_out(amount)
 }
 
+/// free_impact_escrow
+///
 /// Release the residual inventory-impact escrow after settlement, when no live
 /// close can earn another rebate. Its cash then becomes normal expiry surplus.
 public(package) fun fr_imp(cash: &mut ExpiryCash) {

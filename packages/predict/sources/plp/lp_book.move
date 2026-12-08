@@ -125,6 +125,8 @@ public(package) fun total_supply<LP>(book: &LpBook<LP>): u64 {
     book.treasury_cap.total_supply()
 }
 
+/// mint_locked_shares
+///
 /// Mint the permanent minimum-liquidity shares held by the book and never
 /// withdrawable, keeping `total_supply > 0` after genesis so the supply==0
 /// bootstrap branch is structurally unreachable. Called once by `plp::lock_capital`.
@@ -132,14 +134,18 @@ public(package) fun mnt_lk<LP>(book: &mut LpBook<LP>, amount: u64) {
     book.locked_lp.join(book.treasury_cap.mint_balance(amount));
 }
 
+/// supply_requests_pending
 public(package) fun sp_pnd<LP>(book: &LpBook<LP>): u64 {
     book.supply_queue.pending
 }
 
+/// withdraw_requests_pending
 public(package) fun wd_pnd<LP>(book: &LpBook<LP>): u64 {
     book.withdraw_queue.pending
 }
 
+/// next_supply_index
+///
 /// Next index the supply queue will assign. Sampled at a flush's snapshot instant
 /// as the drain's eligibility cutoff: only requests indexed strictly below it may
 /// fill at that flush's mark.
@@ -147,11 +153,14 @@ public(package) fun nx_sup<LP>(book: &LpBook<LP>): u64 {
     book.supply_queue.next_index
 }
 
+/// next_withdraw_index
+///
 /// Withdraw-queue counterpart of `nx_sup`.
 public(package) fun nx_wd<LP>(book: &LpBook<LP>): u64 {
     book.withdraw_queue.next_index
 }
 
+/// request_supply
 public(package) fun rq_sp<LP>(
     book: &mut LpBook<LP>,
     payment: Coin<USDC>,
@@ -163,6 +172,7 @@ public(package) fun rq_sp<LP>(
     book.supply_queue.enq(account_id, recipient, payment.into_balance(), min_plp_out)
 }
 
+/// request_withdraw
 public(package) fun rq_wd<LP>(
     book: &mut LpBook<LP>,
     lp: Coin<LP>,
@@ -174,6 +184,7 @@ public(package) fun rq_wd<LP>(
     book.withdraw_queue.enq(account_id, recipient, lp.into_balance(), min_usdc_out)
 }
 
+/// cancel_supply_request
 public(package) fun cx_sp<LP>(
     book: &mut LpBook<LP>,
     recipient: address,
@@ -183,6 +194,7 @@ public(package) fun cx_sp<LP>(
     (request.account_id, request.amount, refund)
 }
 
+/// cancel_withdraw_request
 public(package) fun cx_wd<LP>(
     book: &mut LpBook<LP>,
     recipient: address,
@@ -192,6 +204,7 @@ public(package) fun cx_wd<LP>(
     (request.account_id, request.amount, refund)
 }
 
+/// new_flush_mark
 public(package) fun nw_mrk(pool_value: u64, total_supply: u64): FlushMark {
     FlushMark {
         pool_value,
@@ -200,6 +213,8 @@ public(package) fun nw_mrk(pool_value: u64, total_supply: u64): FlushMark {
     }
 }
 
+/// new_fee_rates
+///
 /// Freeze the flush's fee rates, supply leg first. Built from the two named config
 /// getters at the one call site, so a transposition is visible there; a swap is also
 /// caught by `flush_freezes_both_configured_fee_rates`.
@@ -207,6 +222,8 @@ public(package) fun nw_fee(supply: u64, withdraw: u64): FeeRates {
     FeeRates { supply, withdraw }
 }
 
+/// supply_fee_rate
+///
 /// The supply-leg rate this flush froze. Read off the frozen `FeeRates` rather than
 /// re-read from config so the flush event reports what the drain was actually
 /// handed: a wrong rate is otherwise invisible to every observer, since the withdraw
@@ -215,19 +232,24 @@ public(package) fun sup_r(fees: &FeeRates): u64 {
     fees.supply
 }
 
+/// withdraw_fee_rate
+///
 /// The withdraw-leg rate this flush froze; same reasoning as `supply_fee_rate`.
 public(package) fun wd_r(fees: &FeeRates): u64 {
     fees.withdraw
 }
 
+/// supplies_filled
 public(package) fun sup_fl(summary: &DrainSummary): u64 {
     summary.supplies_filled
 }
 
+/// withdrawals_filled
 public(package) fun wd_fl(summary: &DrainSummary): u64 {
     summary.withdrawals_filled
 }
 
+/// requests_processed
 public(package) fun procd(summary: &DrainSummary): u64 {
     summary.requests_processed
 }
@@ -302,6 +324,7 @@ public(package) fun drain<LP>(
     }
 }
 
+/// drain_supply_queue
 fun dr_sup<LP>(
     book: &mut LpBook<LP>,
     ledger: &mut Ledger,
@@ -445,6 +468,7 @@ fun dr_sup<LP>(
     (filled, processed)
 }
 
+/// drain_withdraw_queue
 fun dr_wd<LP>(
     book: &mut LpBook<LP>,
     ledger: &mut Ledger,
@@ -584,12 +608,15 @@ fun dr_wd<LP>(
     (filled, processed)
 }
 
+/// under_budget
+///
 /// Whether another request fits the budget: an unbounded (`None`) budget never
 /// blocks; a bounded budget allows fills/refunds until `procd` reaches it.
 fun in_bud(budget: &Option<u64>, processed: u64): bool {
     budget.is_none() || processed < *budget.borrow()
 }
 
+/// refund_supply
 fun rf_sup(
     pool_vault_id: ID,
     request: RequestEntry,
@@ -610,6 +637,7 @@ fun rf_sup(
     );
 }
 
+/// refund_withdraw
 fun rf_wd<LP>(
     pool_vault_id: ID,
     request: RequestEntry,
@@ -630,6 +658,7 @@ fun rf_wd<LP>(
     );
 }
 
+/// emit_request_limit_missed
 fun lm_mis(
     pool_vault_id: ID,
     request: &RequestEntry,
@@ -654,6 +683,7 @@ fun lm_mis(
 
 // === Queue Helpers ===
 
+/// new_request_queue
 fun q_new<T>(ctx: &mut TxContext): RequestQueue<T> {
     RequestQueue {
         pages: table::new(ctx),
@@ -669,6 +699,7 @@ fun is_empty<T>(queue: &RequestQueue<T>): bool {
     queue.pending == 0
 }
 
+/// enqueue
 fun enq<T>(
     queue: &mut RequestQueue<T>,
     account_id: ID,
@@ -697,6 +728,7 @@ fun enq<T>(
     index
 }
 
+/// front_request
 fun frt_rq<T>(queue: &RequestQueue<T>): RequestEntry {
     assert!(queue.pending > 0, ERequestNotFound);
     let page_id = *queue.head_page_id.borrow();
@@ -708,6 +740,8 @@ fun pop_front<T>(queue: &mut RequestQueue<T>): (RequestEntry, Balance<T>) {
     queue.remove(request.index)
 }
 
+/// fill_partial
+///
 /// Fill `filled` of the head request and leave the rest queued in place, keeping the
 /// request's queue position, index, and owner. Returns the escrow for the filled part,
 /// so the queue's pooled escrow and the entry's `amount` shrink together.
@@ -729,6 +763,8 @@ fun f_part<T>(queue: &mut RequestQueue<T>, filled: u64): Balance<T> {
     queue.escrow.split(filled)
 }
 
+/// note_limit_miss
+///
 /// Persist a miss on the head so it survives to the next flush. Only called when the
 /// request keeps an attempt; a miss that refunds counts off the caller's copy instead,
 /// so the refund path writes no page.
@@ -756,6 +792,7 @@ fun remove<T>(queue: &mut RequestQueue<T>, index: u64): (RequestEntry, Balance<T
     (request, escrow)
 }
 
+/// remove_for_recipient
 fun rm_for<T>(
     queue: &mut RequestQueue<T>,
     index: u64,
@@ -769,6 +806,7 @@ fun rm_for<T>(
     queue.remove(index)
 }
 
+/// ensure_page
 fun ens_pg<T>(queue: &mut RequestQueue<T>, index: u64): u64 {
     let next_page_id = pg_of(index);
     if (queue.tail_page_id.is_none()) {
@@ -789,10 +827,12 @@ fun ens_pg<T>(queue: &mut RequestQueue<T>, index: u64): u64 {
     next_page_id
 }
 
+/// new_page
 fun nw_pg(prev: Option<u64>, next: Option<u64>): RequestPage {
     RequestPage { prev, next, entries: vector[] }
 }
 
+/// unlink_page
 fun unl_pg<T>(queue: &mut RequestQueue<T>, page_id: u64) {
     let RequestPage { prev, next, entries } = queue.pages.remove(page_id);
     entries.destroy_empty();
@@ -812,10 +852,12 @@ fun unl_pg<T>(queue: &mut RequestQueue<T>, page_id: u64) {
     };
 }
 
+/// page_of
 fun pg_of(index: u64): u64 {
     index / PAGE_CAPACITY
 }
 
+/// entry_offset
 fun ent_of(entries: &vector<RequestEntry>, index: u64): u64 {
     let offset = entries.find_index!(|e| e.index == index);
     assert!(offset.is_some(), ERequestNotFound);
@@ -824,6 +866,8 @@ fun ent_of(entries: &vector<RequestEntry>, index: u64): u64 {
 
 // === Pricing Helpers ===
 
+/// quote_shares
+///
 /// LP shares minted for `amount` USDC at the frozen flush mark, and the fee
 /// withheld from that USDC. The fee is charged on the input before conversion, so
 /// only the net buys shares; the fee itself joins idle with the rest of the escrow
@@ -840,6 +884,8 @@ fun q_shr(mark: &FlushMark, fees: &FeeRates, amount: u64): Option<FillQuote> {
     })
 }
 
+/// quote_usdc
+///
 /// USDC owed for `shares` LP at the frozen flush mark, and the fee withheld from
 /// that payout. The requester receives the net; the fee stays in idle while the
 /// full `shares` are burned, which is how it accrues to remaining holders. `None`
@@ -865,6 +911,7 @@ fun fee_on(amount: u64, rate: u64): u64 {
     math::mul_div_up(amount, rate, math::float_scaling!())
 }
 
+/// is_executable_mark
 fun ex_mrk(pool_value: u64, total_supply: u64): bool {
     if (total_supply == 0) return false;
     // Executable iff the mark price is within band× of unit parity in both

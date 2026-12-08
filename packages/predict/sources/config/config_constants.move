@@ -55,6 +55,7 @@ public(package) macro fun max_protocol_reserve_profit_share(): u64 {
     fixed_math::math::float_scaling!()
 }
 
+/// check_protocol_reserve_profit_share
 public(package) fun ck_rsv(value: u64) {
     assert!(
         value >= min_protocol_reserve_profit_share!()
@@ -71,6 +72,7 @@ public(package) macro fun min_referral_fee_rate(): u64 { 0 }
 
 public(package) macro fun max_referral_fee_rate(): u64 { 250_000_000 }
 
+/// check_referral_fee_rate
 public(package) fun ck_ref(value: u64) {
     assert!(
         value >= min_referral_fee_rate!() && value <= max_referral_fee_rate!(),
@@ -93,6 +95,7 @@ public(package) macro fun min_fee_incentive_subsidy_rate(): u64 { 0 }
 /// nondecreasing in quantity and `mint_exact_cost`'s budget search exact (RP-36).
 public(package) macro fun max_fee_incentive_subsidy_rate(): u64 { 500_000_000 }
 
+/// check_fee_incentive_subsidy_rate
 public(package) fun ck_sub(value: u64) {
     assert!(
         value >= min_fee_incentive_subsidy_rate!() && value <= max_fee_incentive_subsidy_rate!(),
@@ -111,6 +114,7 @@ public(package) macro fun max_fee_incentive_live_target_rate(): u64 {
     fixed_math::math::float_scaling!()
 }
 
+/// check_fee_incentive_live_target_rate
 public(package) fun ck_liv(value: u64) {
     assert!(
         value >= min_fee_incentive_live_target_rate!()
@@ -130,6 +134,7 @@ public(package) macro fun max_fee_incentive_lifetime_cap_rate(): u64 {
     fixed_math::math::float_scaling!()
 }
 
+/// check_fee_incentive_lifetime_cap_rate
 public(package) fun ck_lif(value: u64) {
     assert!(
         value >= min_fee_incentive_lifetime_cap_rate!()
@@ -149,6 +154,7 @@ public(package) macro fun min_builder_fee_cap(): u64 { 0 }
 /// value is a typo.
 public(package) macro fun max_builder_fee_cap(): u64 { fixed_math::math::float_scaling!() }
 
+/// check_builder_fee_cap
 public(package) fun ck_bcp(value: u64) {
     assert!(
         value >= min_builder_fee_cap!() && value <= max_builder_fee_cap!(),
@@ -204,10 +210,12 @@ public(package) macro fun min_plp_fee_rate(): u64 { 0 }
 
 public(package) macro fun max_plp_fee_rate(): u64 { 50_000_000 }
 
+/// check_plp_supply_fee_rate
 public(package) fun ck_sup(value: u64) {
     assert!(value >= min_plp_fee_rate!() && value <= max_plp_fee_rate!(), EInvalidPlpSupplyFeeRate);
 }
 
+/// check_plp_withdraw_fee_rate
 public(package) fun ck_wdf(value: u64) {
     assert!(
         value >= min_plp_fee_rate!() && value <= max_plp_fee_rate!(),
@@ -234,6 +242,7 @@ public(package) macro fun min_lp_request_limit_flush_attempts(): u64 { 1 }
 
 public(package) macro fun max_lp_request_limit_flush_attempts(): u64 { 3 }
 
+/// check_lp_request_limit_flush_attempts
 public(package) fun ck_att(value: u64) {
     assert!(
         value >= min_lp_request_limit_flush_attempts!()
@@ -297,6 +306,7 @@ public(package) macro fun min_max_lp_pool_value(): u64 {
 
 public(package) macro fun max_max_lp_pool_value(): u64 { std::u64::max_value!() }
 
+/// check_max_lp_pool_value
 public(package) fun ck_pol(value: u64) {
     assert!(
         value >= min_max_lp_pool_value!() && value <= max_max_lp_pool_value!(),
@@ -314,6 +324,7 @@ public(package) macro fun max_backing_buffer_lambda(): u64 {
     fixed_math::math::float_scaling!()
 }
 
+/// check_backing_buffer_lambda
 public(package) fun ck_lam(value: u64) {
     assert!(
         value >= min_backing_buffer_lambda!() && value <= max_backing_buffer_lambda!(),
@@ -336,6 +347,7 @@ public(package) macro fun max_inventory_impact_max_rate(): u64 {
     fixed_math::math::float_scaling!()
 }
 
+/// check_inventory_impact_max_rate
 public(package) fun ck_imp(value: u64) {
     assert!(
         value >= min_inventory_impact_max_rate!()
@@ -352,6 +364,7 @@ public(package) macro fun min_base_fee(): u64 { 1 }
 
 public(package) macro fun max_base_fee(): u64 { fixed_math::math::float_scaling!() }
 
+/// check_base_fee
 public(package) fun ck_bas(value: u64) {
     assert!(value >= min_base_fee!() && value <= max_base_fee!(), EInvalidBaseFee);
 }
@@ -362,6 +375,7 @@ public(package) macro fun min_min_fee(): u64 { 0 }
 
 public(package) macro fun max_min_fee(): u64 { fixed_math::math::float_scaling!() }
 
+/// check_min_fee
 public(package) fun ck_mfe(value: u64) {
     assert!(value >= min_min_fee!() && value <= max_min_fee!(), EInvalidMinFee);
 }
@@ -380,6 +394,7 @@ public(package) macro fun max_expiry_fee_window_ms(): u64 {
     deepbook_predict::constants::one_year_ms!()
 }
 
+/// check_expiry_fee_window_ms
 public(package) fun ck_win(value: u64) {
     assert!(
         value >= min_expiry_fee_window_ms!() && value <= max_expiry_fee_window_ms!(),
@@ -401,6 +416,7 @@ public(package) macro fun max_expiry_fee_max_multiplier(): u64 {
     10 * fixed_math::math::float_scaling!()
 }
 
+/// check_expiry_fee_max_multiplier
 public(package) fun ck_mul(value: u64) {
     assert!(
         value >= min_expiry_fee_max_multiplier!() && value <= max_expiry_fee_max_multiplier!(),
@@ -408,6 +424,7 @@ public(package) fun ck_mul(value: u64) {
     );
 }
 
+/// check_market_tick_size
 public(package) fun ck_tks(value: u64) {
     assert!(
         value > 0 && value % deepbook_predict::constants::market_tick_size_unit!() == 0,
@@ -424,6 +441,7 @@ public(package) fun ck_tks(value: u64) {
 
 public(package) macro fun max_cadence_window_size(): u64 { 10 }
 
+/// check_cadence_window_size
 public(package) fun ck_cad(value: u64) {
     assert!(value <= max_cadence_window_size!(), EInvalidCadenceWindowSize);
 }
@@ -439,6 +457,7 @@ public(package) macro fun max_min_entry_probability(): u64 {
     fixed_math::math::float_scaling!() - 1
 }
 
+/// check_min_entry_probability
 public(package) fun ck_mnp(value: u64) {
     assert!(
         value >= min_min_entry_probability!()
@@ -455,6 +474,7 @@ public(package) macro fun max_max_entry_probability(): u64 {
     fixed_math::math::float_scaling!() - 1
 }
 
+/// check_max_entry_probability
 public(package) fun ck_mxp(value: u64) {
     assert!(
         value >= min_max_entry_probability!()
@@ -489,6 +509,7 @@ public(package) macro fun max_pyth_spot_freshness_ms(): u64 {
     deepbook_predict::constants::one_minute_ms!()
 }
 
+/// check_pyth_spot_freshness_ms
 public(package) fun ck_pya(value: u64) {
     assert!(
         value >= min_pyth_spot_freshness_ms!() && value <= max_pyth_spot_freshness_ms!(),
@@ -509,6 +530,7 @@ public(package) macro fun max_block_scholes_price_freshness_ms(): u64 {
     deepbook_predict::constants::one_minute_ms!()
 }
 
+/// check_block_scholes_price_freshness_ms
 public(package) fun ck_bsa(value: u64) {
     assert!(
         value >= min_block_scholes_price_freshness_ms!()
@@ -525,6 +547,7 @@ public(package) macro fun max_block_scholes_svi_freshness_ms(): u64 {
     2 * deepbook_predict::constants::one_minute_ms!()
 }
 
+/// check_block_scholes_svi_freshness_ms
 public(package) fun ck_svi(value: u64) {
     assert!(
         value >= min_block_scholes_svi_freshness_ms!()

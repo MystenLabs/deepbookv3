@@ -155,6 +155,7 @@ public(package) fun minted(
     });
 }
 
+/// emit_live_order_redeemed
 public(package) fun rdmd(
     expiry_market_id: ID,
     account_id: ID,
