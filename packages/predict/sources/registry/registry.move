@@ -499,6 +499,8 @@ fun init(ctx: &mut TxContext) {
     transfer::public_transfer(admin_cap, ctx.sender());
 }
 
+/// new_registry
+///
 /// Construct registry state and its root capability.
 fun nw_reg(ctx: &mut TxContext): (Registry, AdminCap) {
     (
@@ -513,23 +515,31 @@ fun nw_reg(ctx: &mut TxContext): (Registry, AdminCap) {
     )
 }
 
+/// check_pause_cap
+///
 /// Abort unless the supplied `PauseCap` was minted by admin and not revoked.
 fun ck_pc(registry: &Registry, pause_cap: &PauseCap) {
     assert!(registry.allowed_pause_caps.contains(&pause_cap.id()), EPauseCapNotValid);
 }
 
+/// check_lifecycle_cap
+///
 /// Abort unless the supplied `MarketLifecycleCap` was minted by admin and not
 /// revoked.
 fun ck_lcc(registry: &Registry, cap: &MarketLifecycleCap) {
     assert!(registry.allowed_lifecycle_caps.contains(&cap.id()), ELifecycleCapNotValid);
 }
 
+/// check_pool_valuation_cap
+///
 /// Abort unless the supplied `PoolValuationCap` was minted by admin and not
 /// revoked.
 fun ck_pvc(registry: &Registry, cap: &PoolValuationCap) {
     assert!(registry.allowed_pool_valuation_caps.contains(&cap.id()), EPoolValuationCapNotValid);
 }
 
+/// cadence_periods
+///
 /// The cadence table: the stored periods once `add_cadence` has run, else the
 /// built-in six.
 fun cd_prs(registry: &Registry): vector<u64> {
