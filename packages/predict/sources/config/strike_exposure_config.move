@@ -46,6 +46,7 @@ public struct StrikeExposureConfig has store {
 
 // === Public-Package Functions ===
 
+/// backing_buffer_lambda
 public(package) fun bb_lam(config: &StrikeExposureConfig): u64 {
     config.backing_buffer_lambda
 }
@@ -58,26 +59,33 @@ public(package) fun min_fee(config: &StrikeExposureConfig): u64 {
     config.min_fee
 }
 
+/// min_entry_probability
 public(package) fun mn_prb(config: &StrikeExposureConfig): u64 {
     config.min_entry_probability
 }
 
+/// max_entry_probability
 public(package) fun mx_prb(config: &StrikeExposureConfig): u64 {
     config.max_entry_probability
 }
 
+/// expiry_fee_window_ms
 public(package) fun efw_ms(config: &StrikeExposureConfig): u64 {
     config.expiry_fee_window_ms
 }
 
+/// expiry_fee_max_multiplier
 public(package) fun efm_ml(config: &StrikeExposureConfig): u64 {
     config.expiry_fee_max_multiplier
 }
 
+/// inventory_impact_max_rate
 public(package) fun iim_rt(config: &StrikeExposureConfig): u64 {
     config.inventory_impact_max_rate
 }
 
+/// trading_fee
+///
 /// Charge each finite boundary independently, including its floor and rounding.
 /// Infinite boundaries contribute no fee; a finite tail still pays the floor.
 public(package) fun tr_fee(
@@ -98,6 +106,8 @@ public(package) fun tr_fee(
     lower_fee + higher_fee
 }
 
+/// entry_probability_ok
+///
 /// Non-aborting policy half of `assert_mint_probability_policy`: whether
 /// `entry_probability` lies inside the inclusive entry band. The assert calls
 /// this, so the rule lives in one place.
@@ -106,6 +116,8 @@ public(package) fun prb_ok(config: &StrikeExposureConfig, entry_probability: u64
         && entry_probability <= config.max_entry_probability
 }
 
+/// range_entry_probability_ok
+///
 /// Non-aborting policy half of `assert_range_mint_probability_policy`: the
 /// entry band applied to the actual lower-ABOVE and upper-BELOW legs and to
 /// their combined range. An infinite boundary has no leg to check.
@@ -155,6 +167,8 @@ public(package) fun assert_mint_admission(
     premium
 }
 
+/// check_entry_band
+///
 /// Assert an entry band an admin sets in one call: each bound within its template
 /// setter's envelope, and the band non-empty.
 public(package) fun ck_ent(min_entry_probability: u64, max_entry_probability: u64) {
@@ -190,27 +204,32 @@ public(package) fun snapshot(config: &StrikeExposureConfig): StrikeExposureConfi
     }
 }
 
+/// set_backing_buffer_lambda
 public(package) fun st_lam(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_lam(value);
     config.backing_buffer_lambda = value;
 }
 
+/// set_base_fee
 public(package) fun st_bas(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_bas(value);
     config.base_fee = value;
 }
 
+/// set_min_fee
 public(package) fun st_mfe(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_mfe(value);
     config.min_fee = value;
 }
 
+/// set_min_entry_probability
 public(package) fun st_mnp(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_mnp(value);
     assert!(value < config.max_entry_probability, EInvalidEntryProbabilityBound);
     config.min_entry_probability = value;
 }
 
+/// set_max_entry_probability
 public(package) fun st_mxp(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_mxp(value);
     assert!(value > config.min_entry_probability, EInvalidEntryProbabilityBound);
@@ -236,21 +255,26 @@ public(package) fun narrow(
     (min, max)
 }
 
+/// set_expiry_fee_window_ms
 public(package) fun st_win(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_win(value);
     config.expiry_fee_window_ms = value;
 }
 
+/// set_expiry_fee_max_multiplier
 public(package) fun st_mul(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_mul(value);
     config.expiry_fee_max_multiplier = value;
 }
 
+/// set_inventory_impact_max_rate
 public(package) fun st_imp(config: &mut StrikeExposureConfig, value: u64) {
     config_constants::ck_imp(value);
     config.inventory_impact_max_rate = value;
 }
 
+/// set_underlying_fee_terms
+///
 /// Overwrite a creation snapshot's fee terms and entry band with an underlying's
 /// own, laid out as `protocol_config::UnderlyingFeesKey` documents. The admin setter
 /// already bounded every value, so a market's creation never aborts on them.
