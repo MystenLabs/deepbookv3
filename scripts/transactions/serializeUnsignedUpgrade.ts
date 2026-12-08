@@ -31,8 +31,10 @@ export function serializeUnsignedUpgrade(options: {
       "client",
       "upgrade",
       ...(options.extraArgs ?? []),
+      // The Predict v6 upgrade simulated at about 2.2 SUI at this gas price, so a
+      // 2 SUI budget failed with InsufficientGas. The gas coin must hold the budget.
       "--gas-budget",
-      "2000000000",
+      "3000000000",
       "--gas",
       gasObjectId,
       // Use gas-price of 1000 to avoid RGP increases between tx generation and execution

@@ -4,7 +4,8 @@
 /// Protocol-wide configuration and flow gates for Predict.
 ///
 /// This shared object owns the admin-tunable config structs, the fee-incentive
-/// subsidy, live-target, and lifetime-cap rates, the fee-band template, the trading pause gate, the
+/// subsidy, live-target, and lifetime-cap rates, the fee-band template, per-underlying fee
+/// schedules, the trading pause gate, the
 /// protocol-wide emergency freeze, the version watermark (reaching
 /// `constants::cutover_version!()` is also the delayed-execution cutover), the allowlists of
 /// operators that may finish an LP flush and of the order-flow companion witness
@@ -50,6 +51,7 @@ const EEwmaRetired: u64 = 14;
 const EOrderFlowNotAllowed: u64 = 15;
 const EBuilderFeeCutoverNotReached: u64 = 16;
 const ESettledRedeemRetired: u64 = 17;
+const EUnderlyingFeesCutoverNotReached: u64 = 18;
 
 /// Shared protocol policy and config state.
 public struct ProtocolConfig has key {
@@ -114,8 +116,8 @@ public struct ProtocolConfig has key {
     /// `flush_seq`) only to discard a stale valuation stamp lazily; a pending
     /// market's snapshot state is captured, never recorded per trade (see `plp`).
     valuation_in_progress: bool,
-    /// True ONLY while the atomic snapshot stage is open — set by `open_snap`
-    /// at `start_pool_valuation` and cleared by `end_snap` at
+    /// True ONLY while the atomic snapshot stage is open — set by `op_snp`
+    /// at `start_pool_valuation` and cleared by `en_snp` at
     /// `seal_valuation_snapshot`. Both live in one PTB (the `SnapshotStage` hot
     /// potato forces it), so this can never be observed across transactions: it
     /// blocks only a trade the keeper composes INTO its own snapshot PTB, where a
@@ -141,7 +143,8 @@ public struct SettledRedeemKeepersKey() has copy, drop, store;
 /// subsidy rate. The rate became admin-tunable after deploy, so it lives off the
 /// struct layout; an absent field reads as
 /// `config_constants::default_fee_incentive_subsidy_rate`, the fixed rate earlier
-/// package versions charged, so no migration step is needed.
+/// package versions charged, so no migration step is needed. An underlying with its own
+/// fee schedule uses that schedule's rate instead (`fee_incentive_subsidy_rate_for`).
 public struct FeeIncentiveSubsidyRateKey() has copy, drop, store;
 
 /// Dynamic-field key on `ProtocolConfig` for the admin-set `u64` fee-incentive live
@@ -177,6 +180,21 @@ public struct BuilderFeeCapKey() has copy, drop, store;
 /// `config_constants::chk_bands`). An absent field charges every price 1x.
 public struct FeeBandsKey() has copy, drop, store;
 
+/// Dynamic-field key on `ProtocolConfig` for one Propbook underlying's own fee
+/// terms, a `vector<u64>` of `[base_fee, min_fee, expiry_fee_window_ms,
+/// expiry_fee_max_multiplier, fee_incentive_subsidy_rate, min_entry_probability,
+/// max_entry_probability]`. A market created on that underlying snapshots the fee
+/// terms and the entry band in place of the template's, and its mints use the subsidy
+/// rate in place of the global one. An absent field means the template's terms and
+/// the global subsidy rate. The layout is append-only: a later version adds a term at
+/// the end and reads it only from a vector long enough to hold it.
+public struct UnderlyingFeesKey(u32) has copy, drop, store;
+
+/// Dynamic-field key on `ProtocolConfig` for one Propbook underlying's own fee bands,
+/// in the `set_template_fee_bands` layout and possibly empty. Present exactly when
+/// `UnderlyingFeesKey` is, and copied onto new markets in place of the template's.
+public struct UnderlyingFeeBandsKey(u32) has copy, drop, store;
+
 // === Public Functions ===
 
 /// Return the protocol config object ID for external discovery and PTB construction.
@@ -208,15 +226,30 @@ public fun referral_fee_rate(config: &ProtocolConfig): u64 {
     config.referral_fee_rate
 }
 
-/// Return the live fee-incentive subsidy rate: the fraction of each mint's trading
-/// fee paid from the market's sponsor-funded fee-incentive balance, in
-/// FLOAT_SCALING. `public` for SDK and devInspect reads: the quote already reports
-/// the subsidy it applied, but a client needs the rate to explain it.
+/// Return the global fee-incentive subsidy rate: the fraction of each mint's trading
+/// fee paid from the market's sponsor-funded fee-incentive balance, in FLOAT_SCALING,
+/// on underlyings without their own fee schedule. `public` for SDK and devInspect
+/// reads. A market's mints use `fee_incentive_subsidy_rate_for`, which also covers an
+/// underlying's own rate.
 public fun fee_incentive_subsidy_rate(config: &ProtocolConfig): u64 {
-    config.u64_field_or(
+    config.u64_or(
         FeeIncentiveSubsidyRateKey(),
         config_constants::default_fee_incentive_subsidy_rate!(),
     )
+}
+
+/// The fee-incentive subsidy rate mints on `propbook_underlying_id` use: its own
+/// when it has a fee schedule, otherwise the global rate. For PTB and devInspect
+/// quotes of a market's subsidy.
+public fun fee_incentive_subsidy_rate_for(
+    config: &ProtocolConfig,
+    propbook_underlying_id: u32,
+): u64 {
+    let key = UnderlyingFeesKey(propbook_underlying_id);
+    if (config.id.exists_(key)) {
+        let fees: &vector<u64> = config.id.borrow(key);
+        fees[4]
+    } else config.fee_incentive_subsidy_rate()
 }
 
 /// Return the builder fee cap: the most a trade's builder fee can charge per
@@ -224,7 +257,7 @@ public fun fee_incentive_subsidy_rate(config: &ProtocolConfig): u64 {
 /// trade's named fee capped at this value. `public` for SDK and devInspect reads,
 /// so an app can show the fee a trade will actually pay.
 public fun builder_fee_cap(config: &ProtocolConfig): u64 {
-    config.u64_field_or(BuilderFeeCapKey(), config_constants::default_builder_fee_cap!())
+    config.u64_or(BuilderFeeCapKey(), config_constants::default_builder_fee_cap!())
 }
 
 /// Return the live fee-incentive target rate: the share of an expiry's allocation
@@ -232,7 +265,7 @@ public fun builder_fee_cap(config: &ProtocolConfig): u64 {
 /// `public` for SDK and devInspect reads, so a client can tell how much a market
 /// can hold before reading its balance.
 public fun fee_incentive_live_target_rate(config: &ProtocolConfig): u64 {
-    config.u64_field_or(
+    config.u64_or(
         FeeIncentiveLiveTargetRateKey(),
         config_constants::default_fee_incentive_live_target_rate!(),
     )
@@ -243,7 +276,7 @@ public fun fee_incentive_live_target_rate(config: &ProtocolConfig): u64 {
 /// sponsor-funded incentives over its life, in FLOAT_SCALING. `public` for SDK and
 /// devInspect reads.
 public fun fee_incentive_lifetime_cap_rate(config: &ProtocolConfig): u64 {
-    config.u64_field_or(
+    config.u64_or(
         FeeIncentiveLifetimeCapRateKey(),
         config_constants::default_fee_incentive_lifetime_cap_rate!(),
     )
@@ -268,7 +301,7 @@ public fun is_flush_operator(config: &ProtocolConfig, operator: address): bool {
 
 /// Whether the witness type `W` may drive Predict's order-flow primitives
 /// (admission, commit, and fill). For SDK, keeper, and devInspect reads and the
-/// companion's setup checks; the primitives gate through `chk_flow`.
+/// companion's setup checks; the primitives gate through `ck_flw`.
 public fun is_order_flow<W: drop>(config: &ProtocolConfig): bool {
     config.id.exists_(OrderFlowKey<W>())
 }
@@ -280,7 +313,8 @@ public fun version_watermark(config: &ProtocolConfig): u64 {
     config.version_watermark
 }
 
-/// Set the base fee multiplier snapshotted by newly created expiry markets.
+/// Set the base fee multiplier snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_base_fee(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -288,14 +322,15 @@ public fun set_template_base_fee(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_base(fee);
+    config.strike_exposure_template_config.st_bas(fee);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
     );
 }
 
-/// Replace the fee-band template snapshotted by newly created expiry markets:
+/// Replace the fee-band template snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`):
 /// flat `[low, high, multiplier]` triples, in FLOAT_SCALING. A trade whose
 /// contract price is in `[low, high)` pays its trading fee times the multiplier.
 /// Empty clears the template. Markets already created keep their copy.
@@ -310,11 +345,12 @@ public fun set_template_fee_bands(
     if (config.id.exists_(FeeBandsKey())) {
         let _: vector<u64> = config.id.remove(FeeBandsKey());
     };
-    config_events::bands_upd(bands, clock.timestamp_ms());
+    config_events::bd_upd(bands, clock.timestamp_ms());
     if (!bands.is_empty()) config.id.add(FeeBandsKey(), bands);
 }
 
-/// Set the minimum fee floor snapshotted by newly created expiry markets.
+/// Set the minimum fee floor snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_min_fee(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -322,14 +358,15 @@ public fun set_template_min_fee(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_mfee(fee);
+    config.strike_exposure_template_config.st_mfe(fee);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
     );
 }
 
-/// Set the expiry-fee ramp window snapshotted by newly created expiry markets.
+/// Set the expiry-fee ramp window snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_expiry_fee_window_ms(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -337,14 +374,15 @@ public fun set_template_expiry_fee_window_ms(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_win(value);
+    config.strike_exposure_template_config.st_win(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
     );
 }
 
-/// Set the expiry-fee max multiplier snapshotted by newly created expiry markets.
+/// Set the expiry-fee max multiplier snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_expiry_fee_max_multiplier(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -352,7 +390,7 @@ public fun set_template_expiry_fee_max_multiplier(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_mult(value);
+    config.strike_exposure_template_config.st_mul(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -367,7 +405,7 @@ public fun set_template_backing_buffer_lambda(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_lambda(value);
+    config.strike_exposure_template_config.st_lam(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
@@ -383,14 +421,15 @@ public fun set_template_inventory_impact_max_rate(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_impact(value);
+    config.strike_exposure_template_config.st_imp(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
     );
 }
 
-/// Set the minimum raw entry probability snapshotted by newly created expiry markets.
+/// Set the minimum raw entry probability snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_min_entry_probability(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -398,14 +437,15 @@ public fun set_template_min_entry_probability(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_minp(value);
+    config.strike_exposure_template_config.st_mnp(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
     );
 }
 
-/// Set the maximum raw entry probability snapshotted by newly created expiry markets.
+/// Set the maximum raw entry probability snapshotted by newly created expiry markets on
+/// underlyings without their own fee schedule (`set_underlying_fees`).
 public fun set_template_max_entry_probability(
     config: &mut ProtocolConfig,
     _admin_cap: &AdminCap,
@@ -413,11 +453,77 @@ public fun set_template_max_entry_probability(
     clock: &Clock,
 ) {
     config.chk_version();
-    config.strike_exposure_template_config.set_maxp(value);
+    config.strike_exposure_template_config.st_mxp(value);
     config_events::se_upd(
         &config.strike_exposure_template_config,
         clock.timestamp_ms(),
     );
+}
+
+/// Set `propbook_underlying_id`'s own fee schedule, replacing any it had. Markets
+/// created on it from now on snapshot this base fee, minimum fee, expiry-fee ramp,
+/// entry band and fee bands in place of the template's, and markets already created
+/// keep theirs. The subsidy rate applies at once to every mint on that underlying, like
+/// `set_fee_incentive_subsidy_rate`. While the schedule is set, the template setters and
+/// the global subsidy rate no longer reach the underlying. Each value has its template
+/// setter's bounds, and the entry band is checked as a pair. Empty `fee_bands` means no
+/// bands, not the template's.
+///
+/// Aborts until the version watermark reaches `constants::underlying_fees_version!()`.
+public fun set_underlying_fees(
+    config: &mut ProtocolConfig,
+    _admin_cap: &AdminCap,
+    propbook_underlying_id: u32,
+    base_fee: u64,
+    min_fee: u64,
+    expiry_fee_window_ms: u64,
+    expiry_fee_max_multiplier: u64,
+    fee_incentive_subsidy_rate: u64,
+    min_entry_probability: u64,
+    max_entry_probability: u64,
+    fee_bands: vector<u64>,
+    clock: &Clock,
+) {
+    config.chk_version();
+    assert!(
+        config.version_watermark >= constants::underlying_fees_version!(),
+        EUnderlyingFeesCutoverNotReached,
+    );
+    config_constants::ck_bas(base_fee);
+    config_constants::ck_mfe(min_fee);
+    config_constants::ck_win(expiry_fee_window_ms);
+    config_constants::ck_mul(expiry_fee_max_multiplier);
+    config_constants::ck_sub(fee_incentive_subsidy_rate);
+    strike_exposure_config::ck_ent(min_entry_probability, max_entry_probability);
+    config_constants::chk_bands(&fee_bands);
+    config.put_uf(
+        propbook_underlying_id,
+        vector[
+            base_fee,
+            min_fee,
+            expiry_fee_window_ms,
+            expiry_fee_max_multiplier,
+            fee_incentive_subsidy_rate,
+            min_entry_probability,
+            max_entry_probability,
+        ],
+        fee_bands,
+        clock,
+    );
+}
+
+/// Remove `propbook_underlying_id`'s own fee schedule: its mints use the global
+/// subsidy rate at once, and markets created on it from now on take the template's
+/// fees, entry band and fee bands again. Does nothing, and emits nothing, when it has
+/// no schedule.
+public fun remove_underlying_fees(
+    config: &mut ProtocolConfig,
+    _admin_cap: &AdminCap,
+    propbook_underlying_id: u32,
+    clock: &Clock,
+) {
+    config.chk_version();
+    config.put_uf(propbook_underlying_id, vector[], vector[], clock);
 }
 
 /// Select which source the live forward is built from: `true` carries the Block
@@ -434,7 +540,7 @@ public fun set_use_pyth_spot_for_forward(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config.pricing_config.set_use_pyth_spot_for_forward(enabled);
+    config.pricing_config.st_upf(enabled);
     config_events::pr_upd(&config.pricing_config, clock.timestamp_ms());
 }
 
@@ -453,7 +559,7 @@ public fun set_pyth_spot_freshness_ms(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config.pricing_config.set_pyth_spot_freshness_ms(value);
+    config.pricing_config.st_psf(value);
     config_events::pr_upd(&config.pricing_config, clock.timestamp_ms());
 }
 
@@ -466,7 +572,7 @@ public fun set_block_scholes_price_freshness_ms(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config.pricing_config.set_block_scholes_price_freshness_ms(value);
+    config.pricing_config.st_bpf(value);
     config_events::pr_upd(&config.pricing_config, clock.timestamp_ms());
 }
 
@@ -479,7 +585,7 @@ public fun set_block_scholes_svi_freshness_ms(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config.pricing_config.set_block_scholes_svi_freshness_ms(value);
+    config.pricing_config.st_bsf(value);
     config_events::pr_upd(&config.pricing_config, clock.timestamp_ms());
 }
 
@@ -496,7 +602,7 @@ public fun set_lp_request_limit_flush_attempts(
     // The flush reads this value mid-PTB; refuse to move it under a valuation in
     // flight, as the other setters a flush reads from do.
     config.chk_no_val();
-    config_constants::chk_att(attempts);
+    config_constants::ck_att(attempts);
     config.lp_request_limit_flush_attempts = attempts;
 }
 
@@ -532,7 +638,7 @@ public fun set_max_lp_pool_value(
     config.chk_version();
     // The flush reads this mid-PTB, like the attempt count.
     config.chk_no_val();
-    config_constants::chk_pool(max_pool_value);
+    config_constants::ck_pol(max_pool_value);
     config.max_lp_pool_value = max_pool_value;
 }
 
@@ -583,7 +689,7 @@ public fun set_no_trade_window_ms(
 /// Set whether trading is paused.
 public fun set_trading_paused(config: &mut ProtocolConfig, _admin_cap: &AdminCap, paused: bool) {
     config.chk_version();
-    config.put_paused(paused);
+    config.put_ps(paused);
 }
 
 /// Set the protocol-wide emergency freeze.
@@ -592,7 +698,7 @@ public fun set_trading_paused(config: &mut ProtocolConfig, _admin_cap: &AdminCap
 /// gate lives inside `chk_version`, so routing this through it would make an
 /// engaged freeze unclearable without a package upgrade — defeating the point.
 public fun set_frozen(config: &mut ProtocolConfig, _admin_cap: &AdminCap, frozen: bool) {
-    config.put_frozen(frozen);
+    config.put_fz(frozen);
 }
 
 /// Retired with `redeem_settled_permissionless`, the only call the keeper
@@ -672,7 +778,7 @@ public fun set_order_flow<W: drop>(
     } else if (!enabled && listed) {
         let _: bool = config.id.remove(key);
     };
-    config_events::flow_upd(
+    config_events::fl_upd(
         type_name::with_defining_ids<W>(),
         enabled,
         clock.timestamp_ms(),
@@ -699,7 +805,7 @@ public fun set_protocol_reserve_profit_share(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config_constants::chk_rsv(protocol_reserve_profit_share);
+    config_constants::ck_rsv(protocol_reserve_profit_share);
     config.protocol_reserve_profit_share = protocol_reserve_profit_share;
 }
 
@@ -707,16 +813,18 @@ public fun set_protocol_reserve_profit_share(
 /// applies to subsequent mints without changing their all-in account withdrawal.
 public fun set_referral_fee_rate(config: &mut ProtocolConfig, _admin_cap: &AdminCap, rate: u64) {
     config.chk_version();
-    config_constants::chk_ref(rate);
+    config_constants::ck_ref(rate);
     config.referral_fee_rate = rate;
 }
 
 /// Set the fraction of each mint's trading fee paid from the market's sponsor-funded
-/// fee-incentive balance. Read live at mint time, so the new rate applies to the next
-/// mint on every market, including markets already trading; `0` stops incentives
-/// from being spent without moving them. The subsidy never changes the trading fee
-/// charged, only how much of it the trader pays; on a referred mint the referral is
-/// computed on the trader-paid part, so a higher rate also shrinks the referral.
+/// fee-incentive balance, for every underlying without its own fee schedule
+/// (`set_underlying_fees`). One with a schedule uses that schedule's rate. Read live at
+/// mint time, so the new rate applies to the next mint on every such market, including
+/// markets already trading, and `0` stops their incentives from being spent without
+/// moving them. The subsidy never changes the trading fee charged, only how much of
+/// it the trader pays; on a referred mint the referral is computed on the trader-paid
+/// part, so a higher rate also shrinks the referral.
 ///
 /// Binds every mint only once the version watermark has retired package versions
 /// older than 4: those compiled in a fixed 20% and never read this rate, so until
@@ -737,9 +845,9 @@ public fun set_fee_incentive_subsidy_rate(
     clock: &Clock,
 ) {
     config.chk_version();
-    config_constants::chk_sub(rate);
-    config.set_u64(FeeIncentiveSubsidyRateKey(), rate);
-    config_events::sub_upd(rate, clock.timestamp_ms());
+    config_constants::ck_sub(rate);
+    config.st_u64(FeeIncentiveSubsidyRateKey(), rate);
+    config_events::sb_upd(rate, clock.timestamp_ms());
 }
 
 /// Set the builder fee cap: the most a trade's builder fee can charge per
@@ -758,8 +866,8 @@ public fun set_builder_fee_cap(
     clock: &Clock,
 ) {
     config.chk_version();
-    config_constants::chk_bcap(cap);
-    config.set_u64(BuilderFeeCapKey(), cap);
+    config_constants::ck_bcp(cap);
+    config.st_u64(BuilderFeeCapKey(), cap);
     config_events::bc_upd(cap, clock.timestamp_ms());
 }
 
@@ -784,9 +892,9 @@ public fun set_fee_incentive_live_target_rate(
     clock: &Clock,
 ) {
     config.chk_version();
-    config_constants::chk_live(rate);
-    config.set_u64(FeeIncentiveLiveTargetRateKey(), rate);
-    config.rates_upd(clock);
+    config_constants::ck_liv(rate);
+    config.st_u64(FeeIncentiveLiveTargetRateKey(), rate);
+    config.rt_upd(clock);
 }
 
 /// Set the share of an expiry's allocation cap it may receive in sponsor-funded fee
@@ -804,9 +912,9 @@ public fun set_template_fee_incentive_lifetime_cap_rate(
     clock: &Clock,
 ) {
     config.chk_version();
-    config_constants::chk_life(rate);
-    config.set_u64(FeeIncentiveLifetimeCapRateKey(), rate);
-    config.rates_upd(clock);
+    config_constants::ck_lif(rate);
+    config.st_u64(FeeIncentiveLifetimeCapRateKey(), rate);
+    config.rt_upd(clock);
 }
 
 /// Set the fee charged on executed PLP supply fills. Admin-gated and validated
@@ -820,9 +928,9 @@ public fun set_plp_supply_fee_rate(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config_constants::chk_sup(rate);
+    config_constants::ck_sup(rate);
     config.plp_supply_fee_rate = rate;
-    config_events::fee_upd(
+    config_events::fe_upd(
         config.plp_supply_fee_rate,
         config.plp_withdraw_fee_rate,
         clock.timestamp_ms(),
@@ -839,9 +947,9 @@ public fun set_plp_withdraw_fee_rate(
 ) {
     config.chk_version();
     config.chk_no_val();
-    config_constants::chk_wd_fee(rate);
+    config_constants::ck_wdf(rate);
     config.plp_withdraw_fee_rate = rate;
-    config_events::fee_upd(
+    config_events::fe_upd(
         config.plp_supply_fee_rate,
         config.plp_withdraw_fee_rate,
         clock.timestamp_ms(),
@@ -854,7 +962,8 @@ public(package) fun pr_cfg(config: &ProtocolConfig): &PricingConfig {
     &config.pricing_config
 }
 
-public(package) fun sup_fee(config: &ProtocolConfig): u64 {
+/// plp_supply_fee_rate
+public(package) fun supfee(config: &ProtocolConfig): u64 {
     config.plp_supply_fee_rate
 }
 
@@ -862,19 +971,23 @@ public(package) fun wd_fee(config: &ProtocolConfig): u64 {
     config.plp_withdraw_fee_rate
 }
 
-public(package) fun rsv_share(config: &ProtocolConfig): u64 {
+/// protocol_reserve_profit_share
+public(package) fun rsv_sh(config: &ProtocolConfig): u64 {
     config.protocol_reserve_profit_share
 }
 
-public(package) fun req_att(config: &ProtocolConfig): u64 {
+/// lp_request_limit_flush_attempts
+public(package) fun rq_att(config: &ProtocolConfig): u64 {
     config.lp_request_limit_flush_attempts
 }
 
-public(package) fun max_pool(config: &ProtocolConfig): u64 {
+/// max_lp_pool_value
+public(package) fun mx_pol(config: &ProtocolConfig): u64 {
     config.max_lp_pool_value
 }
 
-public(package) fun val_win(config: &ProtocolConfig): u64 {
+/// max_valuation_window_ms
+public(package) fun valwin(config: &ProtocolConfig): u64 {
     config.max_valuation_window_ms
 }
 
@@ -890,17 +1003,38 @@ public(package) fun is_cur(config: &ProtocolConfig, stamp_seq: u64): bool {
     config.valuation_in_progress && config.flush_seq == stamp_seq
 }
 
-public(package) fun se_tmpl(config: &ProtocolConfig): &StrikeExposureConfig {
+/// strike_exposure_template_config
+public(package) fun se_tpl(config: &ProtocolConfig): &StrikeExposureConfig {
     &config.strike_exposure_template_config
 }
 
-public(package) fun se_snap(config: &ProtocolConfig): StrikeExposureConfig {
+/// snapshot_strike_exposure_template
+public(package) fun se_snp(config: &ProtocolConfig): StrikeExposureConfig {
     strike_exposure_config::snapshot(&config.strike_exposure_template_config)
 }
 
+/// strike_exposure_snapshot_for_underlying
+///
+/// The template snapshot for a new market on `propbook_underlying_id`, with that
+/// underlying's own fee terms and entry band in place of the template's when it has
+/// them.
+public(package) fun se_for(
+    config: &ProtocolConfig,
+    propbook_underlying_id: u32,
+): StrikeExposureConfig {
+    let mut snapshot = config.se_snp();
+    let key = UnderlyingFeesKey(propbook_underlying_id);
+    if (config.id.exists_(key)) {
+        snapshot.st_tms(config.id.borrow(key));
+    };
+    snapshot
+}
+
+/// fee_band_multiplier
+///
 /// The multiplier of the band on `id` holding `price`, in FLOAT_SCALING; 1.0
 /// when no band holds it.
-public(package) fun band_mult(id: &UID, price: u64): u64 {
+public(package) fun bnd_ml(id: &UID, price: u64): u64 {
     if (id.exists_(FeeBandsKey())) {
         let bands: &vector<u64> = id.borrow(FeeBandsKey());
         let mut i = 0;
@@ -912,13 +1046,17 @@ public(package) fun band_mult(id: &UID, price: u64): u64 {
     fixed_math::math::float_scaling!()
 }
 
-/// Copy the fee-band template onto a new market's `id`. A market keeps its
-/// copy for life, so a template change applies only to markets created after it.
-public(package) fun bands_to(config: &ProtocolConfig, id: &mut UID) {
-    if (config.id.exists_(FeeBandsKey())) {
-        let bands: vector<u64> = *config.id.borrow(FeeBandsKey());
-        id.add(FeeBandsKey(), bands);
-    }
+/// copy_fee_bands_to
+///
+/// Copy the fee bands for `propbook_underlying_id` onto a new market's `id`: the
+/// underlying's own when it has a fee schedule, otherwise the template's. A market
+/// keeps its copy for life, so a change applies only to markets created after it.
+public(package) fun bnd_to(config: &ProtocolConfig, propbook_underlying_id: u32, id: &mut UID) {
+    let own = UnderlyingFeeBandsKey(propbook_underlying_id);
+    let bands: vector<u64> = if (config.id.exists_(own)) *config.id.borrow(own)
+    else if (config.id.exists_(FeeBandsKey())) *config.id.borrow(FeeBandsKey())
+    else vector[];
+    if (!bands.is_empty()) id.add(FeeBandsKey(), bands);
 }
 
 #[test_only]
@@ -932,26 +1070,32 @@ public(package) fun chk_op(config: &ProtocolConfig, ctx: &TxContext) {
     assert!(config.is_flush_operator(ctx.sender()), ENotFlushOperator);
 }
 
+/// check_order_flow_allowed
+///
 /// Abort unless the witness type `W` is allowlisted for the order-flow primitives.
-public(package) fun chk_flow<W: drop>(config: &ProtocolConfig) {
+public(package) fun ck_flw<W: drop>(config: &ProtocolConfig) {
     assert!(config.is_order_flow<W>(), EOrderFlowNotAllowed);
 }
 
+/// check_delayed_execution_cutover
+///
 /// Abort until the watermark has reached the delayed-execution cutover,
 /// `constants::cutover_version!()`, which retires every package version without
 /// the order flow. Queued placement waits for it, so no older package that knows
 /// nothing about the queue can run while an order waits. The cutover is a fixed
 /// version, not `current_version!()`, so a later upgrade keeps placement open
 /// before its own floor bump.
-public(package) fun chk_cutover(config: &ProtocolConfig) {
+public(package) fun ck_cov(config: &ProtocolConfig) {
     assert!(config.version_watermark >= constants::cutover_version!(), ECutoverNotReached);
 }
 
+/// check_builder_fee_cutover
+///
 /// Abort until the watermark has reached `constants::builder_fee_version!()`, which
 /// retires every package version whose fill ignores the builder fee a receipt
 /// records. Builder admission waits for it, so no older resolver that still
 /// shares the queue can fill a builder order at the legacy fee.
-public(package) fun chk_cut(config: &ProtocolConfig) {
+public(package) fun ck_cut(config: &ProtocolConfig) {
     assert!(
         config.version_watermark >= constants::builder_fee_version!(),
         EBuilderFeeCutoverNotReached,
@@ -980,7 +1124,7 @@ public(package) fun chk_version(config: &ProtocolConfig) {
 /// Intentionally omits the package-version gate: callers assert the version
 /// separately via `chk_version` when the flow is version-gated.
 public(package) fun chk_trading(config: &ProtocolConfig) {
-    config.chk_unpaused();
+    config.ck_unp();
 }
 
 /// Abort when `expiry_ms` is inside the no-trade window. The blocked region is
@@ -1000,8 +1144,10 @@ public(package) fun assert_trade_window_open(
     assert!(now < expiry_ms && expiry_ms - now > window, ETradeWindowClosed);
 }
 
+/// check_valuation_active
+///
 /// Abort unless a valuation lock is currently active.
-public(package) fun chk_val(config: &ProtocolConfig) {
+public(package) fun ck_val(config: &ProtocolConfig) {
     assert!(config.valuation_in_progress, EValuationNotInProgress);
 }
 
@@ -1024,23 +1170,29 @@ public(package) fun create_and_share(ctx: &mut TxContext): ID {
     id
 }
 
+/// pause_all
+///
 /// Force `trading_paused = true` without admin authority. Reserved for
 /// `PauseCap` holders going through the registry; cannot be used to unpause.
-public(package) fun pause_all(config: &mut ProtocolConfig) {
-    config.put_paused(true);
+public(package) fun ps_all(config: &mut ProtocolConfig) {
+    config.put_ps(true);
 }
 
+/// freeze_all
+///
 /// Force `frozen = true` without admin authority. Reserved for `PauseCap`
 /// holders going through the registry; cannot be used to lift the freeze.
-public(package) fun freeze_all(config: &mut ProtocolConfig) {
-    config.put_frozen(true);
+public(package) fun fz_all(config: &mut ProtocolConfig) {
+    config.put_fz(true);
 }
 
+/// begin_valuation
+///
 /// Begin a full-pool valuation: engage the in-flight flag for the flush's whole
 /// multi-transaction span and mint its ordinal. Bumping `flush_seq` here is what
 /// invalidates every stamp a previous flush left behind, so neither completion
 /// nor abort ever needs to visit stamped markets.
-public(package) fun begin_val(config: &mut ProtocolConfig) {
+public(package) fun bg_val(config: &mut ProtocolConfig) {
     config.chk_no_val();
     config.flush_seq = config.flush_seq + 1;
     config.valuation_in_progress = true;
@@ -1049,54 +1201,89 @@ public(package) fun begin_val(config: &mut ProtocolConfig) {
 /// End a full-pool valuation (completion and abort both land here). Stamps naming
 /// this flush go stale the moment the flag drops.
 public(package) fun end_val(config: &mut ProtocolConfig) {
-    config.chk_val();
+    config.ck_val();
     config.valuation_in_progress = false;
 }
 
+/// open_snapshot
+///
 /// Open the atomic snapshot stage — set at `start_pool_valuation`, so any trade
 /// composed later in the same PTB aborts `ESnapshotInProgress`.
-public(package) fun open_snap(config: &mut ProtocolConfig) {
+public(package) fun op_snp(config: &mut ProtocolConfig) {
     config.snapshot_in_progress = true;
 }
 
+/// end_snapshot
+///
 /// Close the atomic snapshot stage — set at `seal_valuation_snapshot`, in the
 /// same PTB, so trading is live again the instant the snapshot is sealed.
-public(package) fun end_snap(config: &mut ProtocolConfig) {
+public(package) fun en_snp(config: &mut ProtocolConfig) {
     config.snapshot_in_progress = false;
 }
 
-fun put_paused(config: &mut ProtocolConfig, paused: bool) {
+/// put_paused
+fun put_ps(config: &mut ProtocolConfig, paused: bool) {
     config.trading_paused = paused;
-    config_events::paused_upd(config.id(), paused);
+    config_events::ps_upd(config.id(), paused);
 }
 
-fun put_frozen(config: &mut ProtocolConfig, frozen: bool) {
+/// put_frozen
+fun put_fz(config: &mut ProtocolConfig, frozen: bool) {
     config.frozen = frozen;
-    config_events::frozen_upd(config.id(), frozen);
+    config_events::fz_upd(config.id(), frozen);
 }
 
+/// check_trading_unpaused
+///
 /// Abort unless trading is not paused.
-fun chk_unpaused(config: &ProtocolConfig) {
+fun ck_unp(config: &ProtocolConfig) {
     assert!(!config.trading_paused, ETradingPaused);
 }
 
+/// emit_fee_incentive_allocation_rates_updated
+///
 /// Emit both fee-incentive allocation rates, sampled after the setter's write.
-fun rates_upd(config: &ProtocolConfig, clock: &Clock) {
-    config_events::rates_upd(
+fun rt_upd(config: &ProtocolConfig, clock: &Clock) {
+    config_events::rt_upd(
         config.fee_incentive_live_target_rate(),
         config.fee_incentive_lifetime_cap_rate(),
         clock.timestamp_ms(),
     );
 }
 
+/// put_underlying_fees
+fun put_uf(
+    config: &mut ProtocolConfig,
+    propbook_underlying_id: u32,
+    fees: vector<u64>,
+    fee_bands: vector<u64>,
+    clock: &Clock,
+) {
+    let key = UnderlyingFeesKey(propbook_underlying_id);
+    let bands_key = UnderlyingFeeBandsKey(propbook_underlying_id);
+    let had = config.id.exists_(key);
+    if (had) {
+        let _: vector<u64> = config.id.remove(key);
+        let _: vector<u64> = config.id.remove(bands_key);
+    };
+    if (!fees.is_empty()) {
+        config.id.add(key, fees);
+        config.id.add(bands_key, fee_bands);
+    } else if (!had) return;
+    config_events::uf_upd(propbook_underlying_id, fees, fee_bands, clock.timestamp_ms());
+}
+
+/// u64_field_or_default
+///
 /// Read a `u64` knob made tunable after deploy and stored in a dynamic field, or
 /// `default` when it has never been set.
-fun u64_field_or<K: copy + drop + store>(config: &ProtocolConfig, key: K, default: u64): u64 {
+fun u64_or<K: copy + drop + store>(config: &ProtocolConfig, key: K, default: u64): u64 {
     if (!config.id.exists_(key)) return default;
     *config.id.borrow(key)
 }
 
-fun set_u64<K: copy + drop + store>(config: &mut ProtocolConfig, key: K, value: u64) {
+/// set_u64_field
+fun st_u64<K: copy + drop + store>(config: &mut ProtocolConfig, key: K, value: u64) {
     if (config.id.exists_(key)) {
         *config.id.borrow_mut(key) = value;
     } else {

@@ -162,7 +162,7 @@ const mainPackageUpgradeEnableVersion = async () => {
     });
   }
 
-  // The CLI budgets 2 SUI for the upgrade alone. Rewriting every pool adds
+  // The CLI's budget covers the upgrade alone. Rewriting every pool adds
   // storage: the 91-pool build on 2026-10-23 charged 1.70 SUI gross before
   // rebates, so leave room for pool growth before execution.
   tx.setGasBudget(3_000_000_000);

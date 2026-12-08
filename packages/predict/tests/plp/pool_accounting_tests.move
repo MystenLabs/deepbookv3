@@ -47,29 +47,29 @@ fun send_and_receive_track_profit_basis() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    assert_eq!(ledger.init_cash(id), INITIAL_EXPIRY_CASH);
+    assert_eq!(ledger.in_csh(id), INITIAL_EXPIRY_CASH);
 
     // Fund 700 into the expiry: debits += 700, idle 1000 -> 300.
-    ledger.idle_in(balance::create_for_testing<USDC>(1000));
-    destroy(ledger.send_exp(id, 700));
+    ledger.idl_in(balance::create_for_testing<USDC>(1000));
+    destroy(ledger.snd_ex(id, 700));
     assert_eq!(ledger.profit_basis_debits(), 700);
     assert_eq!(ledger.profit_basis_credits(), 0);
-    assert_eq!(ledger.idle_balance(), 300);
+    assert_eq!(ledger.idl_bl(), 300);
 
     // Expiry returns 250: credits += 250, idle 300 -> 550.
     ledger.exp_in(balance::create_for_testing<USDC>(250), id);
     assert_eq!(ledger.profit_basis_credits(), 250);
-    assert_eq!(ledger.idle_balance(), 550);
+    assert_eq!(ledger.idl_bl(), 550);
 
     // Net funding room mirrors the two moves: 1000 cap - (700 sent - 250 returned).
-    assert_eq!(ledger.avail_fund(id), 550);
+    assert_eq!(ledger.av_fnd(id), 550);
 
     destroy(ledger);
 }
@@ -83,7 +83,7 @@ fun fee_incentive_lifetime_cap_follows_the_rate_passed_at_registration() {
     let mut ledger = pool_accounting::new(ctx);
     let quarter = object::id_from_address(EXPIRY_A);
     let zero = object::id_from_address(EXPIRY_B);
-    let quarter_cap = ledger.reg_exp(
+    let quarter_cap = ledger.rg_exp(
         quarter,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -91,7 +91,7 @@ fun fee_incentive_lifetime_cap_follows_the_rate_passed_at_registration() {
         QUARTER_LIFETIME_CAP_RATE,
     );
     assert_eq!(quarter_cap, QUARTER_FEE_INCENTIVE_CAP);
-    ledger.reg_exp(
+    ledger.rg_exp(
         zero,
         EXPIRY_B_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -124,7 +124,7 @@ fun fee_incentive_lifetime_cap_rounds_down() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    let cap = ledger.reg_exp(
+    let cap = ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -148,7 +148,7 @@ fun fee_incentives_allocate_up_to_lifetime_cap() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -185,7 +185,7 @@ fun materialize_carries_loss_forward_before_recognizing_profit() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -194,8 +194,8 @@ fun materialize_carries_loss_forward_before_recognizing_profit() {
     );
 
     // Sent 1000, then the expiry returns only 600 (a 400 terminal loss).
-    ledger.idle_in(balance::create_for_testing<USDC>(1000));
-    destroy(ledger.send_exp(id, MAX_EXPIRY_ALLOCATION));
+    ledger.idl_in(balance::create_for_testing<USDC>(1000));
+    destroy(ledger.snd_ex(id, MAX_EXPIRY_ALLOCATION));
     ledger.exp_in(balance::create_for_testing<USDC>(600), id);
 
     // First materialize latches the 400 loss; recognizes 0 profit, debits unchanged.
@@ -221,7 +221,7 @@ fun materialize_recognizes_immediate_profit_with_no_funding() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -251,28 +251,28 @@ fun deployed_expiry_cash_sums_active_net_funding() {
     let mut ledger = pool_accounting::new(ctx);
     let id_a = object::id_from_address(EXPIRY_A);
     let id_b = object::id_from_address(EXPIRY_B);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id_a,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    ledger.reg_exp(
+    ledger.rg_exp(
         id_b,
         EXPIRY_B_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    ledger.idle_in(balance::create_for_testing<USDC>(1000));
+    ledger.idl_in(balance::create_for_testing<USDC>(1000));
     assert_eq!(ledger.deployed(), 0);
 
     // Send 700 to A and 200 to B: 700 + 200 = 900 deployed, idle 1000 -> 100.
-    destroy(ledger.send_exp(id_a, 700));
-    destroy(ledger.send_exp(id_b, 200));
+    destroy(ledger.snd_ex(id_a, 700));
+    destroy(ledger.snd_ex(id_b, 200));
     assert_eq!(ledger.deployed(), 900);
-    assert_eq!(ledger.idle_balance(), 100);
+    assert_eq!(ledger.idl_bl(), 100);
 
     // A returns 250: A nets 700 - 250 = 450, so 450 + 200 = 650.
     ledger.exp_in(balance::create_for_testing<USDC>(250), id_a);
@@ -300,25 +300,25 @@ fun parking_into_a_market_that_returned_profit_lowers_guard_cash() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    ledger.idle_in(balance::create_for_testing<USDC>(1000));
+    ledger.idl_in(balance::create_for_testing<USDC>(1000));
 
     // The pool sends 100; traders lose 300 there and a surplus sweep returns 400.
     // Idle 1000 - 100 + 400 = 1300, deployed max(0, 100 - 400) = 0.
-    destroy(ledger.send_exp(id, 100));
+    destroy(ledger.snd_ex(id, 100));
     ledger.exp_in(balance::create_for_testing<USDC>(400), id);
-    assert_eq!(ledger.idle_balance() + ledger.deployed(), 1300);
+    assert_eq!(ledger.idl_bl() + ledger.deployed(), 1300);
 
     // A top-up parks 300 back in the market. Pool value is unchanged, but idle is 1000
     // and deployed is max(0, 400 - 400) = 0, so the guard now sees 1000.
-    destroy(ledger.send_exp(id, 300));
-    assert_eq!(ledger.idle_balance() + ledger.deployed(), 1000);
+    destroy(ledger.snd_ex(id, 300));
+    assert_eq!(ledger.idl_bl() + ledger.deployed(), 1000);
 
     destroy(ledger);
 }
@@ -329,14 +329,14 @@ fun deactivate_removes_from_active_set_and_reports_presence() {
     let mut ledger = pool_accounting::new(ctx);
     let id_a = object::id_from_address(EXPIRY_A);
     let id_b = object::id_from_address(EXPIRY_B);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id_a,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    ledger.reg_exp(
+    ledger.rg_exp(
         id_b,
         EXPIRY_B_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -344,12 +344,12 @@ fun deactivate_removes_from_active_set_and_reports_presence() {
         LIFETIME_CAP_RATE,
     );
     assert_eq!(ledger.active_expiry_markets().length(), 2);
-    assert_eq!(ledger.active_live_expiry_count(BEFORE_EXPIRY_A_MS), 2);
+    assert_eq!(ledger.alx_ct(BEFORE_EXPIRY_A_MS), 2);
 
     assert!(ledger.deactivate(id_a));
     assert_eq!(ledger.active_expiry_markets().length(), 1);
     assert!(ledger.active_expiry_markets().contains(&id_b));
-    assert_eq!(ledger.active_live_expiry_count(BEFORE_EXPIRY_A_MS), 1);
+    assert_eq!(ledger.alx_ct(BEFORE_EXPIRY_A_MS), 1);
 
     // Second deactivation of the same expiry is a reported no-op.
     assert!(!ledger.deactivate(id_a));
@@ -362,14 +362,14 @@ fun deactivate_removes_from_active_set_and_reports_presence() {
 fun active_live_expiry_count_ignores_expired_unswept_markets() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
-    ledger.reg_exp(
+    ledger.rg_exp(
         object::id_from_address(EXPIRY_A),
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    ledger.reg_exp(
+    ledger.rg_exp(
         object::id_from_address(EXPIRY_B),
         EXPIRY_B_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -377,10 +377,10 @@ fun active_live_expiry_count_ignores_expired_unswept_markets() {
         LIFETIME_CAP_RATE,
     );
 
-    assert_eq!(ledger.active_live_expiry_count(BEFORE_EXPIRY_A_MS), 2);
-    assert_eq!(ledger.active_live_expiry_count(AT_EXPIRY_A_MS), 1);
-    assert_eq!(ledger.active_live_expiry_count(BETWEEN_EXPIRIES_MS), 1);
-    assert_eq!(ledger.active_live_expiry_count(AT_EXPIRY_B_MS), 0);
+    assert_eq!(ledger.alx_ct(BEFORE_EXPIRY_A_MS), 2);
+    assert_eq!(ledger.alx_ct(AT_EXPIRY_A_MS), 1);
+    assert_eq!(ledger.alx_ct(BETWEEN_EXPIRIES_MS), 1);
+    assert_eq!(ledger.alx_ct(AT_EXPIRY_B_MS), 0);
 
     destroy(ledger);
 }
@@ -391,14 +391,14 @@ fun registering_same_expiry_twice_aborts() {
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
 
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
@@ -415,7 +415,7 @@ fun reading_unregistered_expiry_funding_aborts() {
     let ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
 
-    let _ = ledger.avail_fund(id);
+    let _ = ledger.av_fnd(id);
 
     abort 999
 }
@@ -425,22 +425,22 @@ fun funding_past_expiry_allocation_cap_aborts() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    ledger.idle_in(
+    ledger.idl_in(
         balance::create_for_testing<USDC>(
             FIRST_EXPIRY_FUNDING + OVER_CAP_EXPIRY_FUNDING,
         ),
     );
 
-    destroy(ledger.send_exp(id, FIRST_EXPIRY_FUNDING));
+    destroy(ledger.snd_ex(id, FIRST_EXPIRY_FUNDING));
     // 700 already funded, so a further 301 would make net funding 1001 > cap 1000.
-    destroy(ledger.send_exp(id, OVER_CAP_EXPIRY_FUNDING));
+    destroy(ledger.snd_ex(id, OVER_CAP_EXPIRY_FUNDING));
 
     abort 999
 }
@@ -450,18 +450,18 @@ fun funding_after_terminal_accounting_started_aborts() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,
         INITIAL_EXPIRY_CASH,
         LIFETIME_CAP_RATE,
     );
-    ledger.idle_in(balance::create_for_testing<USDC>(1000));
+    ledger.idl_in(balance::create_for_testing<USDC>(1000));
 
     // Latch terminal accounting, then attempt to fund the expiry again.
     ledger.materialize(id);
-    destroy(ledger.send_exp(id, POST_TERMINAL_FUNDING_AMOUNT));
+    destroy(ledger.snd_ex(id, POST_TERMINAL_FUNDING_AMOUNT));
 
     abort 999
 }
@@ -471,7 +471,7 @@ fun fee_incentive_allocation_after_terminal_accounting_started_aborts() {
     let ctx = &mut tx_context::dummy();
     let mut ledger = pool_accounting::new(ctx);
     let id = object::id_from_address(EXPIRY_A);
-    ledger.reg_exp(
+    ledger.rg_exp(
         id,
         EXPIRY_A_MS,
         MAX_EXPIRY_ALLOCATION,

@@ -192,7 +192,7 @@ fun rebalance_with_seed(
 }
 
 /// Explicitly settle a past-expiry market, then sweep it through the permissionless
-/// standalone rebalance (the path that materializes terminal profit). Returns the same
+/// standalone rebal (the path that materializes terminal profit). Returns the same
 /// post-op vault snapshot as `rebalance_with_seed`.
 fun settle_market(fx: &mut helpers::Fixture, expiry_id: ID): (u64, u64, u64, u64) {
     fx.scenario_mut().next_tx(test_constants::admin());

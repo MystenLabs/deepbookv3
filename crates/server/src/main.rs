@@ -173,7 +173,13 @@ async fn main() -> Result<(), anyhow::Error> {
     // Read the secret from the environment only so it never needs to appear in
     // process arguments or clap's help output.
     let pyth_pro_api_key = std::env::var("PYTH_PRO_API_KEY").ok();
+    let stream = pyth_stream_config(
+        &std::env::var("PYTH_WS_ALLOWED_ORIGINS").unwrap_or_default(),
+        &std::env::var("PYTH_WS_FEED_IDS").unwrap_or_default(),
+        &std::env::var("PYTH_WS_PER_IP_CAP").unwrap_or_default(),
+    )?;
     let pyth_pro_config = PythProConfig {
+        stream,
         allowed_feed_ids: pyth_pro_allowed_feed_ids,
         latest_cache_ttl: Duration::from_millis(pyth_pro_latest_cache_ttl_ms),
         history_cache_ttl: Duration::from_secs(pyth_pro_history_cache_ttl_secs),
@@ -210,10 +216,63 @@ async fn main() -> Result<(), anyhow::Error> {
     Ok(())
 }
 
+/// Parses the relay configuration from its environment values. No origins
+/// means the relay is disabled, and a disabled relay ignores the other values
+/// entirely so a stray `PYTH_WS_FEED_IDS` or `PYTH_WS_PER_IP_CAP` value
+/// cannot block server startup.
+fn pyth_stream_config(
+    origins: &str,
+    feed_ids: &str,
+    per_ip_cap: &str,
+) -> Result<Option<deepbook_server::pyth::PythStreamConfig>, anyhow::Error> {
+    let allowed_origins: Vec<String> = origins
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if allowed_origins.is_empty() {
+        return Ok(None);
+    }
+    let feed_ids = feed_ids
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let per_ip_cap = match per_ip_cap.trim() {
+        "" => None,
+        cap => Some(cap.parse::<usize>()?),
+    };
+    Ok(Some(deepbook_server::pyth::PythStreamConfig {
+        allowed_origins,
+        feed_ids,
+        per_ip_cap,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::Args;
     use clap::CommandFactory;
+
+    #[test]
+    fn disabled_relay_ignores_malformed_feed_ids() {
+        assert!(super::pyth_stream_config("", "not-a-number", "junk")
+            .unwrap()
+            .is_none());
+        assert!(super::pyth_stream_config("https://app.example", "not-a-number", "").is_err());
+        assert!(super::pyth_stream_config("https://app.example", "1", "junk").is_err());
+        let config = super::pyth_stream_config("https://app.example", "1, 11", " 20 ")
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.feed_ids, vec![1, 11]);
+        assert_eq!(config.per_ip_cap, Some(20));
+        let config = super::pyth_stream_config("https://app.example", "1", "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.per_ip_cap, None);
+    }
 
     #[test]
     fn help_hides_admin_tokens() {
