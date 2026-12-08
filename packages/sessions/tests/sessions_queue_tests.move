@@ -55,11 +55,13 @@ const KEEPER: address = @0x4EE9;
 const SESSION_DURATION_MS: u64 = 60_000;
 // The fixture clock starts at 120_000, so the grant expires at 120_000 + 60_000.
 const SESSION_EXPIRES_AT_MS: u64 = 180_000;
-// Mainnet Sessions runs version 3, so its live watermark is 3 until this
+// Mainnet Sessions runs version 4, so its live watermark is 4 until this
 // upgrade's bump.
-const MAINNET_WATERMARK: u64 = 3;
-// One past this package's version 4: a watermark that retires it.
-const RETIRING_WATERMARK: u64 = 5;
+const MAINNET_WATERMARK: u64 = 4;
+// One past this package's version 5: a watermark that retires it.
+const RETIRING_WATERMARK: u64 = 6;
+// The last Sessions version before builder approvals open at version 4.
+const PRE_BUILDER_APPROVAL_WATERMARK: u64 = 3;
 
 // Spec default order fee, 0.02 USDC.
 const ORDER_FEE: u64 = 20_000;
@@ -342,9 +344,9 @@ fun retired_package_version_cannot_enqueue_with_a_builder() {
 }
 
 #[test]
-fun session_enqueues_while_the_mainnet_watermark_still_names_version_three() {
+fun session_enqueues_while_the_mainnet_watermark_still_names_version_four() {
     // Between this upgrade and its bump the shared config still holds Mainnet's
-    // watermark 3, and the version 4 wrappers must already serve.
+    // watermark 4, and the version 5 wrappers must already serve.
     let mut fixture = setup();
     authorize_session(&mut fixture, SESSION_DURATION_MS);
     let owner = fixture.owner;
@@ -631,7 +633,7 @@ fun approving_a_builder_before_the_watermark_retires_older_sessions_aborts() {
     let tx_fields = &mut tx;
     session_config::set_version_watermark_for_testing(
         &mut tx_fields.sessions_config,
-        MAINNET_WATERMARK,
+        PRE_BUILDER_APPROVAL_WATERMARK,
     );
     let (_, ctx) = fixture.predict.clock_and_ctx();
     sessions::approve_session_builder(
