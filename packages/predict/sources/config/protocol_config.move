@@ -854,6 +854,7 @@ public(package) fun pr_cfg(config: &ProtocolConfig): &PricingConfig {
     &config.pricing_config
 }
 
+/// plp_supply_fee_rate
 public(package) fun supfee(config: &ProtocolConfig): u64 {
     config.plp_supply_fee_rate
 }
@@ -862,18 +863,22 @@ public(package) fun wd_fee(config: &ProtocolConfig): u64 {
     config.plp_withdraw_fee_rate
 }
 
+/// protocol_reserve_profit_share
 public(package) fun rsv_sh(config: &ProtocolConfig): u64 {
     config.protocol_reserve_profit_share
 }
 
+/// lp_request_limit_flush_attempts
 public(package) fun rq_att(config: &ProtocolConfig): u64 {
     config.lp_request_limit_flush_attempts
 }
 
+/// max_lp_pool_value
 public(package) fun mx_pol(config: &ProtocolConfig): u64 {
     config.max_lp_pool_value
 }
 
+/// max_valuation_window_ms
 public(package) fun valwin(config: &ProtocolConfig): u64 {
     config.max_valuation_window_ms
 }
@@ -890,14 +895,18 @@ public(package) fun is_cur(config: &ProtocolConfig, stamp_seq: u64): bool {
     config.valuation_in_progress && config.flush_seq == stamp_seq
 }
 
+/// strike_exposure_template_config
 public(package) fun se_tpl(config: &ProtocolConfig): &StrikeExposureConfig {
     &config.strike_exposure_template_config
 }
 
+/// snapshot_strike_exposure_template
 public(package) fun se_snp(config: &ProtocolConfig): StrikeExposureConfig {
     strike_exposure_config::snapshot(&config.strike_exposure_template_config)
 }
 
+/// fee_band_multiplier
+///
 /// The multiplier of the band on `id` holding `price`, in FLOAT_SCALING; 1.0
 /// when no band holds it.
 public(package) fun bnd_ml(id: &UID, price: u64): u64 {
@@ -912,6 +921,8 @@ public(package) fun bnd_ml(id: &UID, price: u64): u64 {
     fixed_math::math::float_scaling!()
 }
 
+/// copy_fee_bands_to
+///
 /// Copy the fee-band template onto a new market's `id`. A market keeps its
 /// copy for life, so a template change applies only to markets created after it.
 public(package) fun bnd_to(config: &ProtocolConfig, id: &mut UID) {
@@ -932,11 +943,15 @@ public(package) fun chk_op(config: &ProtocolConfig, ctx: &TxContext) {
     assert!(config.is_flush_operator(ctx.sender()), ENotFlushOperator);
 }
 
+/// check_order_flow_allowed
+///
 /// Abort unless the witness type `W` is allowlisted for the order-flow primitives.
 public(package) fun ck_flw<W: drop>(config: &ProtocolConfig) {
     assert!(config.is_order_flow<W>(), EOrderFlowNotAllowed);
 }
 
+/// check_delayed_execution_cutover
+///
 /// Abort until the watermark has reached the delayed-execution cutover,
 /// `constants::cutover_version!()`, which retires every package version without
 /// the order flow. Queued placement waits for it, so no older package that knows
@@ -947,6 +962,8 @@ public(package) fun ck_cov(config: &ProtocolConfig) {
     assert!(config.version_watermark >= constants::cutover_version!(), ECutoverNotReached);
 }
 
+/// check_builder_fee_cutover
+///
 /// Abort until the watermark has reached `constants::builder_fee_version!()`, which
 /// retires every package version whose fill ignores the builder fee a receipt
 /// records. Builder admission waits for it, so no older resolver that still
@@ -1000,6 +1017,8 @@ public(package) fun assert_trade_window_open(
     assert!(now < expiry_ms && expiry_ms - now > window, ETradeWindowClosed);
 }
 
+/// check_valuation_active
+///
 /// Abort unless a valuation lock is currently active.
 public(package) fun ck_val(config: &ProtocolConfig) {
     assert!(config.valuation_in_progress, EValuationNotInProgress);
@@ -1024,18 +1043,24 @@ public(package) fun create_and_share(ctx: &mut TxContext): ID {
     id
 }
 
+/// pause_all
+///
 /// Force `trading_paused = true` without admin authority. Reserved for
 /// `PauseCap` holders going through the registry; cannot be used to unpause.
 public(package) fun ps_all(config: &mut ProtocolConfig) {
     config.put_ps(true);
 }
 
+/// freeze_all
+///
 /// Force `frozen = true` without admin authority. Reserved for `PauseCap`
 /// holders going through the registry; cannot be used to lift the freeze.
 public(package) fun fz_all(config: &mut ProtocolConfig) {
     config.put_fz(true);
 }
 
+/// begin_valuation
+///
 /// Begin a full-pool valuation: engage the in-flight flag for the flush's whole
 /// multi-transaction span and mint its ordinal. Bumping `flush_seq` here is what
 /// invalidates every stamp a previous flush left behind, so neither completion
@@ -1053,33 +1078,43 @@ public(package) fun end_val(config: &mut ProtocolConfig) {
     config.valuation_in_progress = false;
 }
 
+/// open_snapshot
+///
 /// Open the atomic snapshot stage — set at `start_pool_valuation`, so any trade
 /// composed later in the same PTB aborts `ESnapshotInProgress`.
 public(package) fun op_snp(config: &mut ProtocolConfig) {
     config.snapshot_in_progress = true;
 }
 
+/// end_snapshot
+///
 /// Close the atomic snapshot stage — set at `seal_valuation_snapshot`, in the
 /// same PTB, so trading is live again the instant the snapshot is sealed.
 public(package) fun en_snp(config: &mut ProtocolConfig) {
     config.snapshot_in_progress = false;
 }
 
+/// put_paused
 fun put_ps(config: &mut ProtocolConfig, paused: bool) {
     config.trading_paused = paused;
     config_events::ps_upd(config.id(), paused);
 }
 
+/// put_frozen
 fun put_fz(config: &mut ProtocolConfig, frozen: bool) {
     config.frozen = frozen;
     config_events::fz_upd(config.id(), frozen);
 }
 
+/// check_trading_unpaused
+///
 /// Abort unless trading is not paused.
 fun ck_unp(config: &ProtocolConfig) {
     assert!(!config.trading_paused, ETradingPaused);
 }
 
+/// emit_fee_incentive_allocation_rates_updated
+///
 /// Emit both fee-incentive allocation rates, sampled after the setter's write.
 fun rt_upd(config: &ProtocolConfig, clock: &Clock) {
     config_events::rt_upd(
@@ -1089,6 +1124,8 @@ fun rt_upd(config: &ProtocolConfig, clock: &Clock) {
     );
 }
 
+/// u64_field_or_default
+///
 /// Read a `u64` knob made tunable after deploy and stored in a dynamic field, or
 /// `default` when it has never been set.
 fun u64_or<K: copy + drop + store>(config: &ProtocolConfig, key: K, default: u64): u64 {
@@ -1096,6 +1133,7 @@ fun u64_or<K: copy + drop + store>(config: &ProtocolConfig, key: K, default: u64
     *config.id.borrow(key)
 }
 
+/// set_u64_field
 fun st_u64<K: copy + drop + store>(config: &mut ProtocolConfig, key: K, value: u64) {
     if (config.id.exists_(key)) {
         *config.id.borrow_mut(key) = value;

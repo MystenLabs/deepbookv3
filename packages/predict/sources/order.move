@@ -69,17 +69,23 @@ public(package) fun quantity(order: &Order): u64 {
     order.q_lots() * constants::position_lot_size!()
 }
 
+/// from_ticks
+///
 /// Construct an order ID from validated strike ticks.
 public(package) fun frm_tk(lower_tick: u64, higher_tick: u64, quantity: u64, sequence: u64): Order {
     new(lower_tick, higher_tick, lotsof(quantity), sequence)
 }
 
+/// replacement
+///
 /// Construct a lower-quantity order with the same range and a new sequence.
 public(package) fun replc(old_order: &Order, quantity: u64, sequence: u64): Order {
     assert!(quantity < old_order.quantity(), EInvalidQuantity);
     frm_tk(old_order.lower_tick(), old_order.higher_tick(), quantity, sequence)
 }
 
+/// check_quantity
+///
 /// Assert that a user-facing position quantity can be encoded in an order.
 public(package) fun ck_qty(quantity: u64) {
     let lot_size = constants::position_lot_size!();
@@ -110,25 +116,30 @@ fun new(lower_tick: u64, higher_tick: u64, quantity_lots: u64, sequence: u64): O
 
 // === Private Functions ===
 
+/// decode_tick
 fun dec_tk(id: u256, offset: u8): u64 {
     ((id >> offset) & tick_mask!()) as u64
 }
 
+/// lots_of
 fun lotsof(quantity: u64): u64 {
     ck_qty(quantity);
     quantity / constants::position_lot_size!()
 }
 
+/// assert_valid_order
 fun ck_ord(order: &Order) {
     assert!(order.id >> ORDER_ID_BITS == 0, EInvalidOrderId);
     assert!(order.q_lots() > 0, EInvalidQuantity);
     ck_shp(order.lower_tick(), order.higher_tick());
 }
 
+/// quantity_lots
 fun q_lots(order: &Order): u64 {
     ((order.id >> QUANTITY_LOTS_OFFSET) & U32_MASK) as u64
 }
 
+/// check_range_shape
 fun ck_shp(lower_tick: u64, higher_tick: u64) {
     let pos_inf_tick = constants::pos_inf_tick!();
     assert!(lower_tick <= pos_inf_tick, EInvalidTick);
