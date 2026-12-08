@@ -59,7 +59,7 @@ public struct PredictData has store {
 /// Return whether an account holds a position for SDK and devInspect state reads.
 public fun has_position(account: &Account, expiry_market_id: ID, order_id: u256): bool {
     if (!account.has_data<PredictApp>()) return false;
-    data(account).positions.contains(position_key(expiry_market_id, order_id))
+    data(account).positions.contains(pos_k(expiry_market_id, order_id))
 }
 
 /// Return the sticky builder-code ID, if set.
@@ -80,8 +80,8 @@ public fun set_builder_code(
 ) {
     let account = wrapper.load_account_mut(auth);
     let builder_code_id = code.id();
-    data_mut(account, ctx).builder_code_id = option::some(builder_code_id);
-    builder_code_events::code_set(
+    dat_mt(account, ctx).builder_code_id = option::some(builder_code_id);
+    builder_code_events::cd_set(
         account.account_id(),
         account.owner(),
         option::some(builder_code_id),
@@ -92,8 +92,8 @@ public fun set_builder_code(
 /// for compatibility: the code no longer affects fees.
 public fun unset_builder_code(wrapper: &mut AccountWrapper, auth: Auth, ctx: &mut TxContext) {
     let account = wrapper.load_account_mut(auth);
-    data_mut(account, ctx).builder_code_id = option::none();
-    builder_code_events::code_set(
+    dat_mt(account, ctx).builder_code_id = option::none();
+    builder_code_events::cd_set(
         account.account_id(),
         account.owner(),
         option::none(),
@@ -117,7 +117,7 @@ public(package) fun position_opened_at_ms(
     order_id: u256,
 ): u64 {
     let d = data(account);
-    let key = position_key(expiry_market_id, order_id);
+    let key = pos_k(expiry_market_id, order_id);
     assert!(d.positions.contains(key), EPositionNotFound);
     d.positions[key].opened_at_ms
 }
@@ -134,8 +134,8 @@ public(package) fun add_position(
     opened_at_ms: u64,
     ctx: &mut TxContext,
 ) {
-    let d = data_mut(account, ctx);
-    let key = position_key(expiry_market_id, order_id);
+    let d = dat_mt(account, ctx);
+    let key = pos_k(expiry_market_id, order_id);
     assert!(!d.positions.contains(key), EPositionAlreadyExists);
     d.positions.add(key, Position { root_id: position_root_id, opened_at_ms });
 }
@@ -148,8 +148,8 @@ public(package) fun remove_pos(
     order_id: u256,
     ctx: &mut TxContext,
 ): u256 {
-    let d = data_mut(account, ctx);
-    let key = position_key(expiry_market_id, order_id);
+    let d = dat_mt(account, ctx);
+    let key = pos_k(expiry_market_id, order_id);
     assert!(d.positions.contains(key), EPositionNotFound);
     let Position { root_id, .. } = d.positions.remove(key);
     root_id
@@ -161,20 +161,23 @@ fun data(account: &Account): &PredictData {
     account.borrow_data<PredictApp, PredictData>()
 }
 
-fun data_mut(account: &mut Account, ctx: &mut TxContext): &mut PredictData {
+/// predict_data_mut
+fun dat_mt(account: &mut Account, ctx: &mut TxContext): &mut PredictData {
     if (!account.has_data<PredictApp>()) {
-        account.attach(permit<PredictApp>(), new_data(ctx));
+        account.attach(permit<PredictApp>(), nw_dat(ctx));
     };
     account.borrow_data_mut<PredictApp, PredictData>(permit<PredictApp>())
 }
 
-fun new_data(ctx: &mut TxContext): PredictData {
+/// new_predict_data
+fun nw_dat(ctx: &mut TxContext): PredictData {
     PredictData {
         positions: table::new(ctx),
         builder_code_id: option::none(),
     }
 }
 
-fun position_key(expiry_market_id: ID, order_id: u256): PositionKey {
+/// position_key
+fun pos_k(expiry_market_id: ID, order_id: u256): PositionKey {
     PositionKey { expiry_market_id, order_id }
 }

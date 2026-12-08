@@ -188,7 +188,7 @@ public struct RedeemQuote has copy, drop {
 /// position, or a sell of that position admitted. Admission writes the parties,
 /// request, timing, snapshot, and escrow terms; `commit` the price and the
 /// reserved subsidy; a mint fill the position. Every transition writes every
-/// field group (`to_open` for the open stage): the open stage keeps the parties,
+/// field group (`to_opn` for the open stage): the open stage keeps the parties,
 /// range, last snapshot, and position and zeroes the kind, request, timing,
 /// channel, escrow, and price, and a sell admission rewrites that open receipt
 /// in place, so a sell cannot detach from its position and nothing from one
@@ -306,13 +306,13 @@ public fun settlement_price(market: &ExpiryMarket): u64 {
 /// Return whether terminal settlement has been recorded for this market.
 /// Public read for SDK/devInspect settlement-state checks.
 public fun is_settled(market: &ExpiryMarket): bool {
-    market.strike_exposure.is_settled()
+    market.strike_exposure.is_stl()
 }
 
 /// Return the recorded settlement price, or `none` while the market is live.
 /// Non-aborting companion to `settlement_price` for SDK/devInspect reads.
 public fun try_settlement_price(market: &ExpiryMarket): Option<u64> {
-    market.strike_exposure.try_settlement_price()
+    market.strike_exposure.try_sp()
 }
 
 /// Return expiry USDC custody for SDK and devInspect state reads.
@@ -333,23 +333,23 @@ public fun fee_incentive_balance(market: &ExpiryMarket): u64 {
 
 /// Return the snapshotted backing-buffer lambda for SDK and devInspect reads.
 public fun backing_buffer_lambda(market: &ExpiryMarket): u64 {
-    market.strike_exposure.backing_buffer_lambda()
+    market.strike_exposure.bb_lam()
 }
 
 /// Return the snapshotted fee-ramp window for SDK and devInspect reads.
 public fun expiry_fee_window_ms(market: &ExpiryMarket): u64 {
-    market.strike_exposure.expiry_fee_window_ms()
+    market.strike_exposure.efw_ms()
 }
 
 /// Return the snapshotted fee-ramp multiplier for SDK and devInspect reads.
 public fun expiry_fee_max_multiplier(market: &ExpiryMarket): u64 {
-    market.strike_exposure.expiry_fee_max_multiplier()
+    market.strike_exposure.efm_ml()
 }
 
 /// Return this market's immutable maximum marginal inventory-impact rate for SDK
 /// and devInspect state reads.
 public fun inventory_impact_max_rate(market: &ExpiryMarket): u64 {
-    market.strike_exposure.inventory_impact_max_rate()
+    market.strike_exposure.iim_rt()
 }
 
 /// Return the immutable USDC scale of this market's inventory-impact curve for
@@ -366,7 +366,7 @@ public fun tick_size(market: &ExpiryMarket): u64 {
 
 /// Return the admission-grid step for SDK and devInspect range construction.
 public fun admission_tick_size(market: &ExpiryMarket): u64 {
-    market.strike_exposure.admission_tick_size()
+    market.strike_exposure.adm_ts()
 }
 
 /// Return the admitted reference tick for SDK and devInspect range construction.
@@ -381,7 +381,7 @@ public fun reference_tick_source_timestamp_ms(market: &ExpiryMarket): u64 {
 
 /// Return payout reserve or settled liability for external accounting observability.
 public fun payout_liability(market: &ExpiryMarket): u64 {
-    market.strike_exposure.payout_liability()
+    market.strike_exposure.po_lb()
 }
 
 /// Return required expiry cash for external accounting observability.
@@ -451,7 +451,7 @@ public fun current_nav(market: &ExpiryMarket, pricer: &Pricer): u64 {
 public fun live_order_value(market: &ExpiryMarket, pricer: &Pricer, order_id: u256): u64 {
     market.chk_pricer(pricer);
     let order = order::from_id(order_id);
-    market.strike_exposure.live_order_value(pricer, &order)
+    market.strike_exposure.lo_val(pricer, &order)
 }
 
 /// Return one settled order's terminal payout. This function does not prove
@@ -460,7 +460,7 @@ public fun live_order_value(market: &ExpiryMarket, pricer: &Pricer, order_id: u2
 public fun settled_order_payout(market: &ExpiryMarket, order_id: u256): u64 {
     assert!(market.is_settled(), EMarketNotSettled);
     let order = order::from_id(order_id);
-    market.strike_exposure.settled_order_payout(&order)
+    market.strike_exposure.so_pay(&order)
 }
 
 /// Return the market mint-pause state for SDK and devInspect reads.
@@ -472,7 +472,7 @@ public fun mint_paused(market: &ExpiryMarket): bool {
 /// fill at the clock, for SDK and devInspect previews. `exact_quantity` quotes
 /// `min_quantity` exactly; otherwise the largest quantity whose premium fits
 /// `max_premium`, at least `min_quantity`. No builder fee. The fee subsidy is
-/// the configured rate capped by the market's incentive balance, and
+/// the rate of the market's underlying capped by the market's incentive balance, and
 /// `penalty_fee` is always 0. Gated only on the pricer binding (`EWrongPricer`)
 /// and `now < expiry` (`EInvalidOrderTiming`). Aborts `EOrderFailsLimits` when
 /// the mint would be refused at the clock.
@@ -488,7 +488,7 @@ public fun quote_mint(
     clock: &Clock,
     _ctx: &mut TxContext,
 ): MintQuote {
-    market.quote_now(
+    market.q_now(
         config,
         pricer,
         if (exact_quantity) constants::mint_kind_exact_quantity!()
@@ -557,7 +557,7 @@ public fun quote_mint_with_builder_fee(
     _ctx: &mut TxContext,
 ): MintQuote {
     let account = wrapper.load_account();
-    market.quote_now(
+    market.q_now(
         config,
         pricer,
         if (exact_quantity) constants::mint_kind_exact_quantity!()
@@ -567,7 +567,7 @@ public fun quote_mint_with_builder_fee(
         max_premium.min(account.balance<USDC>(root, clock)),
         min_quantity,
         std::u64::max_value!(),
-        capped_fee(config, builder_fee_per_contract),
+        capfee(config, builder_fee_per_contract),
         clock,
     )
 }
@@ -624,7 +624,7 @@ public fun quote_mint_exact_cost_with_builder_fee(
     _ctx: &mut TxContext,
 ): MintQuote {
     let account = wrapper.load_account();
-    market.quote_now(
+    market.q_now(
         config,
         pricer,
         constants::mint_kind_exact_cost!(),
@@ -633,7 +633,7 @@ public fun quote_mint_exact_cost_with_builder_fee(
         0,
         min_quantity,
         max_cost.min(account.balance<USDC>(root, clock)),
-        capped_fee(config, builder_fee_per_contract),
+        capfee(config, builder_fee_per_contract),
         clock,
     )
 }
@@ -647,7 +647,7 @@ public fun quote_mint_exact_cost_with_builder_fee(
 /// batches; and the snapshotted minimum entry probability the SDK computes a
 /// queued mint's cash need from. For SDK, keeper, and devInspect reads.
 public fun order_flow_state(market: &ExpiryMarket): (u64, u64, u64) {
-    (market.wait_need(), market.strike_exposure.tree_nodes(), market.strike_exposure.min_prob())
+    (market.w_need(), market.strike_exposure.tr_nds(), market.strike_exposure.mn_prb())
 }
 
 /// Return a receipt's `(expiry_market_id, stage, account_id, order_id,
@@ -778,7 +778,7 @@ public fun quote_close(
     _builder_code_id: Option<ID>,
     clock: &Clock,
 ): RedeemQuote {
-    market.quote_sell(pricer, receipt, close_quantity, 0, clock)
+    market.q_sell(pricer, receipt, close_quantity, 0, clock)
 }
 
 /// `quote_close` for a sell that names a builder: charges
@@ -795,11 +795,11 @@ public fun quote_close_with_builder_fee(
     builder_fee_per_contract: u64,
     clock: &Clock,
 ): RedeemQuote {
-    market.quote_sell(
+    market.q_sell(
         pricer,
         receipt,
         close_quantity,
-        capped_fee(config, builder_fee_per_contract),
+        capfee(config, builder_fee_per_contract),
         clock,
     )
 }
@@ -941,9 +941,9 @@ public fun set_reference_tick(
 
     let spot = spot.destroy_some();
     let tick_size = market.strike_exposure.tick_size();
-    let tick = range_codec::grid_tick(spot, tick_size);
-    if (market.strike_exposure.set_reference_tick(tick)) {
-        config_events::ref_set(
+    let tick = range_codec::grd_tk(spot, tick_size);
+    if (market.strike_exposure.st_rft(tick)) {
+        config_events::rf_set(
             market.id(),
             market.propbook_underlying_id,
             source_timestamp_ms,
@@ -966,7 +966,7 @@ public fun set_mint_paused(
 ) {
     config.chk_version();
     market.mint_paused = paused;
-    config_events::mkt_paused(market.id(), paused);
+    config_events::mk_ps(market.id(), paused);
 }
 
 /// Settle from Propbook's exact positive Pyth spot at expiry, or from the exact Block Scholes
@@ -1011,7 +1011,7 @@ public fun try_settle(
         (pyth_spot.destroy_some(), constants::settlement_source_pyth!())
     } else {
         if (now - market.expiry < constants::settlement_fallback_grace_ms!()) return false;
-        let block_scholes_spot = pricing::bs_spot_at(
+        let block_scholes_spot = pricing::bs_sat(
             propbook_registry,
             bs_values,
             market.propbook_underlying_id,
@@ -1023,8 +1023,8 @@ public fun try_settle(
     market.strike_exposure.set_settled(settlement_price);
     // Live-close rebates are no longer reachable after settlement. Release the
     // residual inventory-impact escrow so the settled sweep returns it to LPs.
-    market.cash.free_imp();
-    config_events::mkt_stl(
+    market.cash.fr_imp();
+    config_events::mk_stl(
         market.id(),
         market.propbook_underlying_id,
         market.expiry,
@@ -1088,8 +1088,8 @@ public fun admit_mint<W: drop>(
     clock: &Clock,
     ctx: &TxContext,
 ): OrderReceipt {
-    config.chk_flow<W>();
-    market.admit_mnt(
+    config.ck_flw<W>();
+    market.adm_mn(
         config,
         account,
         propbook_registry,
@@ -1150,8 +1150,8 @@ public fun admit_mint_with_builder<W: drop>(
     clock: &Clock,
     ctx: &TxContext,
 ): OrderReceipt {
-    config.chk_flow<W>();
-    market.admit_mnt(
+    config.ck_flw<W>();
+    market.adm_mn(
         config,
         account,
         propbook_registry,
@@ -1214,8 +1214,8 @@ public fun admit_sell<W: drop>(
     clock: &Clock,
     ctx: &TxContext,
 ) {
-    config.chk_flow<W>();
-    market.admit_sl(
+    config.ck_flw<W>();
+    market.adm_sl(
         config,
         account,
         receipt,
@@ -1267,8 +1267,8 @@ public fun admit_sell_with_builder<W: drop>(
     clock: &Clock,
     ctx: &TxContext,
 ) {
-    config.chk_flow<W>();
-    market.admit_sl(
+    config.ck_flw<W>();
+    market.adm_sl(
         config,
         account,
         receipt,
@@ -1294,7 +1294,8 @@ public fun admit_sell_with_builder<W: drop>(
 /// the `deepbook_predict_math` library builds, from a Pyth-verified Lazer
 /// update. Stores the spot, the envelope time (the tick the fill prices at),
 /// and the feed's generation time. For a mint it also reserves the fee subsidy,
-/// `min(subsidy_bound * fee_incentive_subsidy_rate, incentives left)`, records
+/// `min(subsidy_bound * rate, incentives left)` at the market's underlying's rate
+/// (`protocol_config::fee_incentive_subsidy_rate_for`), records
 /// the rate and amount, and returns the reservation for the companion to escrow
 /// with the order. A sell returns a zero balance.
 ///
@@ -1313,7 +1314,7 @@ public fun commit<W: drop>(
     price: &LazerPrice,
     clock: &Clock,
 ): Balance<USDC> {
-    config.chk_flow<W>();
+    config.ck_flw<W>();
     config.chk_version();
     assert!(receipt.expiry_market_id == market.id(), EWrongMarket);
     let is_mint = receipt.stage == constants::receipt_stage_mint!();
@@ -1328,7 +1329,7 @@ public fun commit<W: drop>(
     receipt.tick_ms = price.envelope_us() / 1000;
     receipt.generation_us = price.generation_us();
     if (!is_mint) return balance::zero();
-    let rate = config.fee_incentive_subsidy_rate();
+    let rate = config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id);
     let amount = math::mul_down(receipt.subsidy_bound, rate).min(market
         .fee_incentive_balance
         .value());
@@ -1383,7 +1384,7 @@ public fun try_fill<W: drop>(
     clock: &Clock,
     ctx: &TxContext,
 ): (u8, Option<OrderReceipt>, Balance<USDC>, u64, u64, u64, u64, u64, u64, u64) {
-    config.chk_flow<W>();
+    config.ck_flw<W>();
     config.chk_version();
     config.chk_ns();
     market.reconcile(config);
@@ -1418,7 +1419,7 @@ public fun try_fill<W: drop>(
             );
             reason = constants::fill_reason_admission!();
             if (pricer.is_some() && is_mint) {
-                let (fill_reason, quote, referral_fee) = market.fill_mint(
+                let (fill_reason, quote, referral_fee) = market.f_mint(
                     config,
                     &mut receipt,
                     pricer.borrow(),
@@ -1433,7 +1434,7 @@ public fun try_fill<W: drop>(
                     market.unwind(&receipt, false);
                     return (
                         0,
-                        option::some(to_open(receipt)),
+                        option::some(to_opn(receipt)),
                         escrow,
                         quote.quantity,
                         quote.all_in_cost,
@@ -1446,7 +1447,7 @@ public fun try_fill<W: drop>(
                 };
                 reason = fill_reason;
             } else if (pricer.is_some()) {
-                let (fill_reason, remainder, quote) = market.fill_close(
+                let (fill_reason, remainder, quote) = market.f_cls(
                     &mut receipt,
                     pricer.borrow(),
                     &mut escrow,
@@ -1457,9 +1458,9 @@ public fun try_fill<W: drop>(
                 if (fill_reason == 0) {
                     market.unwind(&receipt, false);
                     let kept = if (remainder) {
-                        option::some(to_open(receipt))
+                        option::some(to_opn(receipt))
                     } else {
-                        drop_receipt(receipt);
+                        drp_rc(receipt);
                         option::none()
                     };
                     return (
@@ -1547,34 +1548,38 @@ public fun try_pay_settled(
     assert!(receipt.stage == constants::receipt_stage_open!(), EWrongStage);
     assert!(market.is_settled(), EMarketNotSettled);
     let order = order::from_id(receipt.order_id);
-    let payout = market.strike_exposure.settled_order_payout(&order);
-    // Every check runs before `try_pay` moves the liability, its own check
+    let payout = market.strike_exposure.so_pay(&order);
+    // Every check runs before `trypay` moves the liability, its own check
     // last, so a skip changes nothing.
     if (
         payout > market.cash.balance()
             || (payout > 0 && denied(deny_list, receipt.parties.receive_address, ctx))
-            || market.strike_exposure.try_pay(&order).is_none()
+            || market.strike_exposure.trypay(&order).is_none()
     ) {
         return (payout, option::some(receipt))
     };
     if (payout > 0) {
-        balance::send_funds(market.cash.pay_out(payout), receipt.parties.receive_address);
+        balance::send_funds(market.cash.p_out(payout), receipt.parties.receive_address);
     };
-    drop_receipt(receipt);
+    drp_rc(receipt);
     (payout, option::none())
 }
 
 // === Public-Package Functions ===
 
+/// pause_mint
+///
 /// Force `mint_paused = true` through the registry's `PauseCap` path. This cannot
 /// unpause and does not apply the package-version gate.
-public(package) fun pause_mint(market: &mut ExpiryMarket) {
+public(package) fun ps_mnt(market: &mut ExpiryMarket) {
     market.mint_paused = true;
-    config_events::mkt_paused(market.id(), true);
+    config_events::mk_ps(market.id(), true);
 }
 
+/// receive_cash
+///
 /// Receive pool-provided cash without interpreting pool allocation policy.
-public(package) fun recv_cash(market: &mut ExpiryMarket, cash: Balance<USDC>) {
+public(package) fun recv_c(market: &mut ExpiryMarket, cash: Balance<USDC>) {
     market.cash.receive(cash);
     market.chk_backed();
 }
@@ -1584,24 +1589,28 @@ public(package) fun inc_in(market: &mut ExpiryMarket, incentives: Balance<USDC>)
     market.fee_incentive_balance.join(incentives);
 }
 
+/// stamp_valuation
+///
 /// Stamp this market for the flush freezing it: capture the two cash rows (this
 /// call IS the snapshot instant) and activate the tree snapshot. A surviving
 /// stamp being replaced is stale by construction — `begin_val` bumped the
 /// ordinal, and a current-flush double-stamp is rejected upstream.
-public(package) fun stamp_val(market: &mut ExpiryMarket, flush_seq: u64) {
+public(package) fun stmp_v(market: &mut ExpiryMarket, flush_seq: u64) {
     market.valuation_stamp =
         option::some(ValuationStamp {
             flush_seq,
             snapshot_cash: market.cash.balance(),
             snapshot_impact_reserve: market.cash.inventory_impact_reserve(),
         });
-    market.strike_exposure.start_snap(flush_seq);
+    market.strike_exposure.st_snp(flush_seq);
 }
 
+/// clear_valuation_stamp
+///
 /// Retire the stamp once its valuation is folded, consuming the tree snapshot
 /// with it (purging retained husks — this generation's or a stale one's). Later
 /// trades are invisible to the folded figure: as-of-snapshot semantics.
-public(package) fun clear_stamp(market: &mut ExpiryMarket) {
+public(package) fun clr_st(market: &mut ExpiryMarket) {
     market.valuation_stamp = option::none();
     // A husk a live admission pins survives: its fill inserts over it. The
     // ledger is borrowed through the UID so the exposure borrow stays disjoint.
@@ -1612,7 +1621,7 @@ public(package) fun clear_stamp(market: &mut ExpiryMarket) {
     } else {
         &no_pins
     };
-    market.strike_exposure.drop_snap(pins);
+    market.strike_exposure.dp_snp(pins);
 }
 
 /// NAV at the flush's snapshot instant: `current_nav`'s exact shape over values
@@ -1636,28 +1645,34 @@ public(package) fun snapshot_nav(market: &ExpiryMarket, frozen: &FrozenPricer): 
     snapshot_free_cash.saturating_sub(liability)
 }
 
+/// waiting_order_cash_need
+///
 /// Return the summed cash need of the market's admitted orders, which
 /// `rebalance_expiry_cash` keeps a live market funded with above required cash.
-public(package) fun wait_need(market: &ExpiryMarket): u64 {
+public(package) fun w_need(market: &ExpiryMarket): u64 {
     if (!market.id.exists_(OrderFlowLedgerKey())) return 0;
     let ledger: &OrderFlowLedger = market.id.borrow(OrderFlowLedgerKey());
     ledger.waiting_cash_need
 }
 
+/// free_fee_incentives
+///
 /// Release all unused local fee incentives back to the pool reserve.
-public(package) fun free_inc(market: &mut ExpiryMarket): Balance<USDC> {
+public(package) fun fr_inc(market: &mut ExpiryMarket): Balance<USDC> {
     let amount = market.fee_incentive_balance.value();
     if (amount == 0) return balance::zero();
     market.fee_incentive_balance.split(amount)
 }
 
+/// release_cash
+///
 /// Release pool cash while preserving expiry-local payout backing.
-public(package) fun rel_cash(market: &mut ExpiryMarket, amount: u64): Balance<USDC> {
+public(package) fun rel_c(market: &mut ExpiryMarket, amount: u64): Balance<USDC> {
     if (amount == 0) {
         return balance::zero()
     };
     let payout_liability = market.payout_liability();
-    let released_cash = market.cash.free_sur(amount, payout_liability);
+    let released_cash = market.cash.fr_sur(amount, payout_liability);
     market.chk_backed();
     released_cash
 }
@@ -1669,13 +1684,14 @@ public(package) fun free_settled(market: &mut ExpiryMarket): Balance<USDC> {
     market.cash.chk_backing(settled_liability);
 
     let returned_cash_amount = market.cash.balance() - reserved_cash;
-    market.rel_cash(returned_cash_amount)
+    market.rel_c(returned_cash_amount)
 }
 
 /// Create and share a zero-cash expiry market for one Propbook underlying.
 ///
 /// The market stores the underlying, accounting/admission tick sizes, `strike_exposure_config`
-/// (the caller's snapshot of the template), and a copy of the fee-band template, and starts with
+/// (the caller's snapshot of the template, with the underlying's own fee terms when it has a fee
+/// schedule), and a copy of the underlying's fee bands or else the template's, and starts with
 /// zero expiry cash; it needs no live spot at creation (strikes are absolute ticks, so there is no
 /// grid to center). Current oracle bindings stay in Propbook and are resolved on every priced flow.
 public(package) fun create_and_share(
@@ -1691,7 +1707,7 @@ public(package) fun create_and_share(
 ): ID {
     let mut id = object::new(ctx);
     let expiry_market_id = id.to_inner();
-    config.bands_to(&mut id);
+    config.bnd_to(propbook_underlying_id, &mut id);
     let market = ExpiryMarket {
         id,
         propbook_underlying_id,
@@ -1721,7 +1737,7 @@ public(package) fun create_and_share(
 /// production never reaches because backing keeps cash at or above the settled
 /// liability. Public so the order-flow companion's settlement tests reach it.
 public fun take_market_cash_for_testing(market: &mut ExpiryMarket, amount: u64): Balance<USDC> {
-    market.cash.pay_out(amount)
+    market.cash.p_out(amount)
 }
 
 #[test_only]
@@ -1760,7 +1776,7 @@ fun reconcile(market: &mut ExpiryMarket, config: &ProtocolConfig) {
     let stamp_seq = market.valuation_stamp.borrow().flush_seq;
     if (!config.is_cur(stamp_seq)) {
         market.valuation_stamp = option::none();
-        market.strike_exposure.stop_snap();
+        market.strike_exposure.sp_snp();
     };
 }
 
@@ -1820,7 +1836,7 @@ fun chk_settled(market: &ExpiryMarket, config: &ProtocolConfig) {
 }
 
 fun chk_pricer(market: &ExpiryMarket, pricer: &Pricer) {
-    assert!(pricer.expiry_market_id() == market.id(), EWrongPricer);
+    assert!(pricer.em_id() == market.id(), EWrongPricer);
 }
 
 // --- Mint flow ---
@@ -1866,7 +1882,7 @@ fun mint_prepared(
 /// subsidy grows at most one unit per fee unit because the configured rate is
 /// capped below one; the builder fee is a `min` of
 /// nondecreasing terms; the penalty's firing condition is quantity-independent;
-/// and the impact charge is monotone (`mint_imp`). The probe
+/// and the impact charge is monotone (`mnt_im`). The probe
 /// is the helper the charge uses, and the premium-only fit bounds the domain from
 /// above because every other term is nonnegative.
 ///
@@ -1900,10 +1916,10 @@ fun quote_exact_cost_terms(
     let range = market.strike_exposure.quote_mint_range(pricer, lower_tick, higher_tick);
     let lot = constants::position_lot_size!();
     // Sampled once: the rate is a dynamic-field read that no probe should repeat.
-    let subsidy_rate = config.fee_incentive_subsidy_rate();
+    let subsidy_rate = config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id);
 
     let mut lo = 0;
-    let mut hi = range.qty_prem(max_cost) / lot;
+    let mut hi = range.qty_pm(max_cost) / lot;
     while (lo < hi) {
         let mid = (lo + hi + 1) / 2;
         let cost = market.all_in_cost_at(
@@ -1974,10 +1990,10 @@ fun all_in_cost_at(
 ): u64 {
     market
         .mint_quote_at(
-            range.range_px(),
+            range.rng_px(),
             quantity,
-            range.range_prem(quantity),
-            market.strike_exposure.mint_imp(range, quantity),
+            range.rng_pm(quantity),
+            market.strike_exposure.mnt_im(range, quantity),
             market.ewma.penalty_fee(config.ewma_config(), quantity, ctx),
             fee_incentive_subsidy_rate,
             clock,
@@ -2006,7 +2022,7 @@ fun mint_with_terms(
     let quote = market.compute_mint_quote(
         &terms,
         penalty_amount,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         clock,
     );
     assert!(quote.all_in_cost <= max_cost, EMintCostAboveMax);
@@ -2060,7 +2076,7 @@ fun compute_mint_quote(
     clock: &Clock,
 ): MintQuote {
     let quote = market.mint_quote_at(
-        terms.mint_px(),
+        terms.mnt_px(),
         terms.quantity(),
         terms.premium(),
         terms.inventory_impact_charge(),
@@ -2152,7 +2168,7 @@ fun settle_mint_payment(
     // its cash has arrived.
     payment.join(market.fee_incentive_balance.split(quote.fee_incentive_subsidy));
     market.cash.receive(payment);
-    market.cash.add_impact(quote.inventory_impact_charge);
+    market.cash.add_im(quote.inventory_impact_charge);
 
     market.chk_backed();
 }
@@ -2193,8 +2209,8 @@ fun redeem_live_with_auth(
     // Charge against the pre-trade EWMA distribution, then fold this gas price.
     let penalty_amount = market.ewma_penalty(config.ewma_config(), close_quantity, clock, ctx);
 
-    let redeem_amount = terms.rdm_amt();
-    let range_probability = terms.close_prob();
+    let redeem_amount = terms.rdmamt();
+    let range_probability = terms.cl_prb();
     // Close-side slippage floor: reject if the quoted per-contract probability
     // has slipped below the caller's bound. `0` disables.
     assert!(range_probability >= min_probability, ERedeemProbabilityBelowMin);
@@ -2205,7 +2221,7 @@ fun redeem_live_with_auth(
         .strike_exposure
         .trading_fee(
             market.expiry,
-            terms.close_px(),
+            terms.cl_px(),
             close_quantity,
             clock,
         )
@@ -2261,7 +2277,7 @@ fun redeem_live_with_auth(
         inventory_impact_rebate,
         ctx,
     );
-    order_events::redeemed(
+    order_events::rdmd(
         market.id(),
         account.account_id(),
         account.owner(),
@@ -2306,7 +2322,7 @@ fun rdm_settled(
     // permissionless, so guard the amount before dispensing rather than
     // splitting/depositing a 0 coin.
     if (payout_amount > 0) {
-        let payout = market.cash.pay_out(payout_amount);
+        let payout = market.cash.p_out(payout_amount);
         account.deposit<USDC>(payout.into_coin(ctx));
     };
     market.chk_backed();
@@ -2340,8 +2356,8 @@ fun settle_live_redeem_payment(
     ctx: &mut TxContext,
 ) {
     // The penalty stays in expiry cash, so it is never withdrawn: pay out net of it.
-    let mut payout = market.cash.pay_out(redeem_amount - penalty_amount);
-    payout.join(market.cash.pay_rebate(inventory_impact_rebate));
+    let mut payout = market.cash.p_out(redeem_amount - penalty_amount);
+    payout.join(market.cash.pay_rb(inventory_impact_rebate));
     let fee = payout.split(fee_amount);
     market.cash.receive(fee);
     market.chk_backed();
@@ -2350,8 +2366,10 @@ fun settle_live_redeem_payment(
 
 // --- Order flow ---
 
+/// admit_mint_inner
+///
 /// `admit_mint`'s body, for an order that names `builder` or none.
-fun admit_mnt(
+fun adm_mn(
     market: &mut ExpiryMarket,
     config: &ProtocolConfig,
     account: &mut Account,
@@ -2391,7 +2409,7 @@ fun admit_mnt(
         ctx,
     );
     assert!(budget > 0, EMintCostCapRequired);
-    let (builder_code_id, bfee) = bldr_terms(&builder, config);
+    let (builder_code_id, bfee) = bterms(&builder, config);
     // The t₀ dry run is the fill's own predicate at the clock without subsidy,
     // so admission refuses exactly what a fill would refund on the same inputs.
     let (_, quote, _, reason) = market.price_mint(
@@ -2413,7 +2431,7 @@ fun admit_mnt(
     // A fill pays at least `min_entry_probability` per contract into market
     // cash (`pmath::need_qty` and `need_budget`). A premium-budget fill buys no
     // more than `max_premium` allows, so a large budget does not inflate its need.
-    let p = market.strike_exposure.min_prob();
+    let p = market.strike_exposure.mn_prb();
     let cash_need = if (kind == constants::mint_kind_exact_quantity!()) {
         pmath::need_qty(quantity, p)
     } else if (kind == constants::mint_kind_exact_amount!()) {
@@ -2425,8 +2443,8 @@ fun admit_mnt(
     // misses at its tick never touches cash, and the fill checks cash again.
     assert!(cash_need <= market.cash.balance() - market.required_cash(), EInsufficientMarketCash);
     // Pinning both boundary nodes now means a fill never creates one.
-    market.strike_exposure.ens_nodes(lower_tick, higher_tick);
-    let ledger = market.ledger_mut();
+    market.strike_exposure.ens_ns(lower_tick, higher_tick);
+    let ledger = market.ldg_mt();
     pin(&mut ledger.pins, lower_tick);
     pin(&mut ledger.pins, higher_tick);
     ledger.waiting_cash_need = ledger.waiting_cash_need + cash_need;
@@ -2467,8 +2485,10 @@ fun admit_mnt(
     }
 }
 
+/// admit_sell_inner
+///
 /// `admit_sell`'s body, for a sell that names `builder` or none.
-fun admit_sl(
+fun adm_sl(
     market: &mut ExpiryMarket,
     config: &ProtocolConfig,
     account: &mut Account,
@@ -2504,14 +2524,14 @@ fun admit_sl(
         ctx,
     );
     assert!(receipt.expiry_market_id == market.id(), EWrongMarket);
-    // Canonical open: every move into the open stage goes through `to_open`,
+    // Canonical open: every move into the open stage goes through `to_opn`,
     // and the position's size is the one its order ID names.
     assert!(receipt.stage == constants::receipt_stage_open!(), EWrongStage);
     let held = order::from_id(receipt.order_id);
     assert!(held.quantity() == receipt.held_quantity, EWrongStage);
     assert!(receipt.parties.account_id == account.account_id(), ENotRecordOwner);
-    let (builder_code_id, bfee) = bldr_terms(&builder, config);
-    let (_, _, reason) = market.price_close(
+    let (builder_code_id, bfee) = bterms(&builder, config);
+    let (_, _, reason) = market.px_cls(
         &pricer,
         &held,
         close_quantity,
@@ -2523,9 +2543,9 @@ fun admit_sl(
     assert!(reason == 0, EOrderFailsLimits);
     let cash_need = pmath::need_sell(
         close_quantity,
-        market.strike_exposure.backing_buffer_lambda(),
+        market.strike_exposure.bb_lam(),
     );
-    let ledger = market.ledger_mut();
+    let ledger = market.ldg_mt();
     ledger.waiting_cash_need = ledger.waiting_cash_need + cash_need;
     // Canonical open already zeroes the mint limits, the budget, the subsidy,
     // and the price, so only the sell column is written. The position group
@@ -2546,19 +2566,23 @@ fun admit_sl(
     receipt.max_premium = bfee;
 }
 
+/// builder_terms
+///
 /// The code and capped fee per contract an order's optional `builder` names, or
 /// `(none, 0)` without one.
-fun bldr_terms(builder: &Option<BuilderFee>, config: &ProtocolConfig): (Option<ID>, u64) {
+fun bterms(builder: &Option<BuilderFee>, config: &ProtocolConfig): (Option<ID>, u64) {
     if (builder.is_none()) return (option::none(), 0);
-    config.chk_cut();
+    config.ck_cut();
     let builder = builder.borrow();
-    (option::some(builder.code_id()), capped_fee(config, builder.fee_per_contract()))
+    (option::some(builder.code_id()), capfee(config, builder.fee_per_contract()))
 }
 
+/// capped_builder_fee
+///
 /// A named builder fee per contract as a trade pays it: capped at
 /// `protocol_config::builder_fee_cap`, never refused, so lowering the cap never
 /// breaks a trade. Admission and the builder quotes share it.
-fun capped_fee(config: &ProtocolConfig, fee_per_contract: u64): u64 {
+fun capfee(config: &ProtocolConfig, fee_per_contract: u64): u64 {
     fee_per_contract.min(config.builder_fee_cap())
 }
 
@@ -2581,7 +2605,7 @@ fun admit_gates(
     ctx: &TxContext,
 ): (VolSnapshot, Pricer) {
     config.chk_version();
-    config.chk_cutover();
+    config.ck_cov();
     if (is_mint) {
         config.chk_trading();
         assert!(!market.mint_paused, EMintPaused);
@@ -2622,9 +2646,11 @@ fun admit_gates(
     )
 }
 
+/// quote_now
+///
 /// The quote core behind the published mint previews, at tick `now` with the
-/// configured subsidy rate capped by the market's incentive balance.
-fun quote_now(
+/// subsidy rate of the market's underlying capped by the market's incentive balance.
+fun q_now(
     market: &ExpiryMarket,
     config: &ProtocolConfig,
     pricer: &Pricer,
@@ -2651,7 +2677,7 @@ fun quote_now(
         cost_cap,
         std::u64::max_value!(),
         bfee,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         market.fee_incentive_balance.value(),
         now,
     );
@@ -2659,9 +2685,11 @@ fun quote_now(
     quote
 }
 
+/// quote_sell
+///
 /// The close a sell fill prices at the clock for an open receipt, charging the
 /// capped `bfee`, without the trader's floors. Both sell quotes share it.
-fun quote_sell(
+fun q_sell(
     market: &ExpiryMarket,
     pricer: &Pricer,
     receipt: &OrderReceipt,
@@ -2674,7 +2702,7 @@ fun quote_sell(
     assert!(receipt.stage == constants::receipt_stage_open!(), EWrongStage);
     let now = clock.timestamp_ms();
     assert!(now < market.expiry, EInvalidOrderTiming);
-    let (_, quote, reason) = market.price_close(
+    let (_, quote, reason) = market.px_cls(
         pricer,
         &order::from_id(receipt.order_id),
         close_quantity,
@@ -2687,11 +2715,13 @@ fun quote_sell(
     quote
 }
 
+/// fill_mint
+///
 /// Fill a committed mint at its tick `pricer` and return `0`, its quote, and
 /// the referral fee, recording the new position in `receipt`. Otherwise return
 /// the refund reason before anything moves: 1, 2, 4, or 8 (see `try_fill`). The
 /// fill pays from `escrow`. No congestion penalty applies.
-fun fill_mint(
+fun f_mint(
     market: &mut ExpiryMarket,
     config: &ProtocolConfig,
     receipt: &mut OrderReceipt,
@@ -2718,7 +2748,7 @@ fun fill_mint(
         tick_ms,
     );
     if (reason != 0) return (reason, quote, 0);
-    if (!market.strike_exposure.nodes_exist(receipt.lower_tick, receipt.higher_tick)) {
+    if (!market.strike_exposure.nds_ex(receipt.lower_tick, receipt.higher_tick)) {
         return (constants::fill_reason_missing_node!(), quote, 0)
     };
     let referral_fee = if (receipt.parties.referrer_receive_address.is_some()) {
@@ -2740,16 +2770,16 @@ fun fill_mint(
 
     let mut payment = escrow.split(quote.all_in_cost);
     let builder = receipt.parties.builder_code_id.map!(|id| id.to_address());
-    pay_fee(&mut payment, quote.builder_fee, builder, deny_list, ctx);
-    pay_fee(&mut payment, referral_fee, receipt.parties.referrer_receive_address, deny_list, ctx);
+    payfee(&mut payment, quote.builder_fee, builder, deny_list, ctx);
+    payfee(&mut payment, referral_fee, receipt.parties.referrer_receive_address, deny_list, ctx);
     payment.join(escrow.split(quote.fee_incentive_subsidy));
     payment.join(escrow.split(receipt.order_fee));
     market.cash.receive(payment);
-    market.cash.add_impact(quote.inventory_impact_charge);
+    market.cash.add_im(quote.inventory_impact_charge);
     market
         .fee_incentive_balance
         .join(escrow.split(receipt.subsidy_reserved - quote.fee_incentive_subsidy));
-    let minted_order = market.strike_exposure.allocate(terms.destroy_some());
+    let minted_order = market.strike_exposure.alloc(terms.destroy_some());
     market.chk_backed();
     order_events::minted(
         market.id(),
@@ -2777,13 +2807,15 @@ fun fill_mint(
     (0, quote, referral_fee)
 }
 
+/// fill_close
+///
 /// Close a committed sell's position at its tick `pricer` and return `0`,
 /// whether a partial close left a remainder (recorded in `receipt` as its
 /// replacement order), and the quote. Otherwise return the refund reason before
 /// anything moves: 2 when the close cannot be priced, 1 below its floors, 8 when
 /// the market's cash after the close would not cover its required cash.
 /// Boundaries an admitted mint pins survive the close.
-fun fill_close(
+fun f_cls(
     market: &mut ExpiryMarket,
     receipt: &mut OrderReceipt,
     pricer: &Pricer,
@@ -2794,7 +2826,7 @@ fun fill_close(
 ): (u8, bool, RedeemQuote) {
     let position_order = order::from_id(receipt.order_id);
     let close_quantity = receipt.quantity;
-    let (terms, quote, reason) = market.price_close(
+    let (terms, quote, reason) = market.px_cls(
         pricer,
         &position_order,
         close_quantity,
@@ -2805,10 +2837,10 @@ fun fill_close(
     );
     if (reason != 0) return (reason, false, quote);
     let terms = terms.destroy_some();
-    let redeem_amount = terms.rdm_amt();
+    let redeem_amount = terms.rdmamt();
     let liability_after = market
         .strike_exposure
-        .liab_sub(
+        .lb_sub(
             position_order.lower_tick(),
             position_order.higher_tick(),
             close_quantity,
@@ -2826,13 +2858,13 @@ fun fill_close(
         market.strike_exposure.apply_close(terms, &ledger.pins)
     };
     market.cash.receive(escrow.split(receipt.order_fee));
-    let mut payout = market.cash.pay_out(redeem_amount);
-    payout.join(market.cash.pay_rebate(quote.inventory_impact_rebate));
+    let mut payout = market.cash.p_out(redeem_amount);
+    payout.join(market.cash.pay_rb(quote.inventory_impact_rebate));
     // The builder fee leaves with the trading fee's split, so a denied builder's
     // fee stays in market cash and never reaches the trader.
     let mut fees = payout.split(quote.trading_fee + quote.builder_fee);
     let builder = receipt.parties.builder_code_id.map!(|id| id.to_address());
-    pay_fee(&mut fees, quote.builder_fee, builder, deny_list, ctx);
+    payfee(&mut fees, quote.builder_fee, builder, deny_list, ctx);
     market.cash.receive(fees);
     if (payout.value() > 0) {
         balance::send_funds(payout, receipt.parties.receive_address);
@@ -2842,7 +2874,7 @@ fun fill_close(
     market.chk_backed();
 
     let replacement_order_id = replacement_order.map!(|replacement| replacement.id());
-    order_events::redeemed(
+    order_events::rdmd(
         market.id(),
         receipt.parties.account_id,
         receipt.parties.owner,
@@ -2885,7 +2917,7 @@ fun chk_price(receipt: &OrderReceipt, price: &LazerPrice, now_ms: u64) {
             && tau_us <= generation_us
             && generation_us <= envelope_us
             && envelope_us <= now_ms * 1000
-            && pricing::safe_spot(price.spot()),
+            && pricing::sf_spt(price.spot()),
         EWrongPrice,
     );
 }
@@ -2901,8 +2933,8 @@ fun unwind(market: &mut ExpiryMarket, receipt: &OrderReceipt, prune: bool) {
     unpin(&mut ledger.pins, receipt.lower_tick);
     unpin(&mut ledger.pins, receipt.higher_tick);
     if (prune) {
-        market.strike_exposure.prune_n(receipt.lower_tick, &ledger.pins);
-        market.strike_exposure.prune_n(receipt.higher_tick, &ledger.pins);
+        market.strike_exposure.prn_n(receipt.lower_tick, &ledger.pins);
+        market.strike_exposure.prn_n(receipt.higher_tick, &ledger.pins);
     };
 }
 
@@ -2936,19 +2968,21 @@ fun refund_order(
 /// still holding its position, and a mint's is consumed.
 fun reopen(receipt: OrderReceipt): Option<OrderReceipt> {
     if (receipt.stage == constants::receipt_stage_mint!()) {
-        drop_receipt(receipt);
+        drp_rc(receipt);
         return option::none()
     };
-    option::some(to_open(receipt))
+    option::some(to_opn(receipt))
 }
 
+/// to_open_receipt
+///
 /// The canonical open stage: the parties, the range, the last snapshot, and
 /// the position (`order_id`, `root_id`, `opened_at_ms`, `held_quantity`) stay,
 /// and the kind and every request, timing, channel, escrow, and price field is
 /// zero. Every move into the open stage goes through here, after the unwind
 /// accounting has read the fields it clears, so nothing from an earlier stage
 /// reaches the next sell.
-fun to_open(receipt: OrderReceipt): OrderReceipt {
+fun to_opn(receipt: OrderReceipt): OrderReceipt {
     let OrderReceipt {
         expiry_market_id,
         parties,
@@ -2995,7 +3029,8 @@ fun to_open(receipt: OrderReceipt): OrderReceipt {
     }
 }
 
-fun drop_receipt(receipt: OrderReceipt) {
+/// drop_receipt
+fun drp_rc(receipt: OrderReceipt) {
     let OrderReceipt { .. } = receipt;
 }
 
@@ -3012,8 +3047,10 @@ fun parties(account: &Account, builder_code_id: Option<ID>): OrderParties {
     }
 }
 
+/// order_flow_ledger_mut
+///
 /// Borrow the market's `OrderFlowLedger`, creating it on the first admission.
-fun ledger_mut(market: &mut ExpiryMarket): &mut OrderFlowLedger {
+fun ldg_mt(market: &mut ExpiryMarket): &mut OrderFlowLedger {
     if (!market.id.exists_(OrderFlowLedgerKey())) {
         market
             .id
@@ -3080,21 +3117,21 @@ fun price_mint(
     tick_ms: u64,
 ): (Option<MintTerms>, MintQuote, u64, u8) {
     assert!(kind <= constants::mint_kind_exact_cost!(), EInvalidOrderTerms);
-    let range = market.strike_exposure.try_rng(pricer, lower_tick, higher_tick);
+    let range = market.strike_exposure.tryrng(pricer, lower_tick, higher_tick);
     if (range.is_none()) {
-        return (option::none(), empty_mint_q(), 0, constants::fill_reason_admission!())
+        return (option::none(), e_mntq(), 0, constants::fill_reason_admission!())
     };
     let range = range.destroy_some();
     // The band depends only on the range's price, so read it once here rather
     // than from storage on every budget probe.
-    let mult = protocol_config::band_mult(&market.id, range.range_px().probability());
+    let mult = protocol_config::bnd_ml(&market.id, range.rng_px().probability());
     let exact_quantity = kind == constants::mint_kind_exact_quantity!();
     let quantity = if (exact_quantity) {
         quantity
     } else if (kind == constants::mint_kind_exact_amount!()) {
-        range.qty_prem(max_premium)
+        range.qty_pm(max_premium)
     } else {
-        market.cost_qty_at(
+        market.cq_at(
             &range,
             bfee,
             mult,
@@ -3105,14 +3142,14 @@ fun price_mint(
         )
     };
     let min_quantity = if (exact_quantity) quantity else min_quantity;
-    let liability_after = market.strike_exposure.liab_add(&range, quantity);
-    let (terms, reason) = market.strike_exposure.try_terms(range, quantity, min_quantity);
-    if (terms.is_none()) return (terms, empty_mint_q(), 0, reason);
+    let liability_after = market.strike_exposure.lb_add(&range, quantity);
+    let (terms, reason) = market.strike_exposure.try_tm(range, quantity, min_quantity);
+    if (terms.is_none()) return (terms, e_mntq(), 0, reason);
 
     let quote = {
         let terms = terms.borrow();
         market.mint_q_at(
-            terms.mint_px(),
+            terms.mnt_px(),
             terms.quantity(),
             terms.premium(),
             terms.inventory_impact_charge(),
@@ -3124,7 +3161,7 @@ fun price_mint(
         )
     };
     if (quote.is_none()) {
-        return (option::none(), empty_mint_q(), 0, constants::fill_reason_admission!())
+        return (option::none(), e_mntq(), 0, constants::fill_reason_admission!())
     };
     let quote = quote.destroy_some();
     // Same order as the live mint: probability cap, payout bound, then cost cap.
@@ -3140,6 +3177,8 @@ fun price_mint(
     (terms, quote, liability_after, 0)
 }
 
+/// quantity_for_cost_at_tick
+///
 /// Size an all-in-budget mint over `range` at a tick: `quote_exact_cost_terms`'
 /// search, probed by `mint_q_at`, which is what the fill charges. The
 /// largest lot-rounded quantity whose all-in cost fits `max_cost`, stepped down
@@ -3147,7 +3186,7 @@ fun price_mint(
 /// not monotone in quantity, so it is never part of the budget search). Returns
 /// the budget fill when no smaller fill clears the payout bound, which the caller
 /// then refunds on that bound.
-fun cost_qty_at(
+fun cq_at(
     market: &ExpiryMarket,
     range: &MintRange,
     bfee: u64,
@@ -3159,10 +3198,10 @@ fun cost_qty_at(
 ): u64 {
     let lot = constants::position_lot_size!();
     let mut lo = 0;
-    let mut hi = range.qty_prem(max_cost) / lot;
+    let mut hi = range.qty_pm(max_cost) / lot;
     while (lo < hi) {
         let mid = (lo + hi + 1) / 2;
-        let cost = market.cost_at_tick(
+        let cost = market.c_at_t(
             range,
             bfee,
             mult,
@@ -3180,7 +3219,7 @@ fun cost_qty_at(
     let budget_quantity = lo * lot;
     if (
         lo == 0
-            || market.cost_at_tick(
+            || market.c_at_t(
                 range,
                 bfee,
                 mult,
@@ -3196,7 +3235,7 @@ fun cost_qty_at(
     while (lo < hi) {
         let mid = (lo + hi + 1) / 2;
         let quantity = mid * lot;
-        let cost = market.cost_at_tick(
+        let cost = market.c_at_t(
             range,
             bfee,
             mult,
@@ -3214,9 +3253,11 @@ fun cost_qty_at(
     if (lo == 0) budget_quantity else lo * lot
 }
 
+/// cost_at_tick
+///
 /// All-in cost of minting `quantity` over `range` at a tick, from the helper the
 /// fill charges with. A quote that cannot be built never fits a budget.
-fun cost_at_tick(
+fun c_at_t(
     market: &ExpiryMarket,
     range: &MintRange,
     bfee: u64,
@@ -3228,10 +3269,10 @@ fun cost_at_tick(
 ): u64 {
     market
         .mint_q_at(
-            range.range_px(),
+            range.rng_px(),
             quantity,
-            range.range_prem(quantity),
-            market.strike_exposure.mint_imp(range, quantity),
+            range.rng_pm(quantity),
+            market.strike_exposure.mnt_im(range, quantity),
             bfee,
             mult,
             subsidy_rate,
@@ -3267,7 +3308,7 @@ fun mint_q_at(
         mult,
     );
     let fee_incentive_subsidy = math::mul_down(trading_fee, subsidy_rate).min(subsidy_cap);
-    let builder_fee = bldr_fee_amt(bfee, quantity);
+    let builder_fee = bf_amt(bfee, quantity);
     option::some(MintQuote {
         quantity,
         entry_probability: price.probability(),
@@ -3284,11 +3325,13 @@ fun mint_q_at(
     })
 }
 
+/// price_close
+///
 /// Price a queued sell at a tick against its own floors. Returns the close terms
 /// (or `none`), the quote, and the refund reason (`0` with terms): 2 when the
 /// close cannot be priced, 1 below `min_probability` or `min_proceeds`.
 /// Admission's dry run, the fill, and `quote_close` share it.
-fun price_close(
+fun px_cls(
     market: &ExpiryMarket,
     pricer: &Pricer,
     order: &Order,
@@ -3298,9 +3341,9 @@ fun price_close(
     bfee: u64,
     tick_ms: u64,
 ): (Option<LiveCloseTerms>, RedeemQuote, u8) {
-    let terms = market.strike_exposure.try_close(pricer, order, close_quantity);
+    let terms = market.strike_exposure.try_cl(pricer, order, close_quantity);
     if (terms.is_none()) {
-        return (terms, empty_rdm_q(close_quantity), constants::fill_reason_admission!())
+        return (terms, e_rdmq(close_quantity), constants::fill_reason_admission!())
     };
     let quote = market.rdm_q_at(
         terms.borrow(),
@@ -3325,16 +3368,16 @@ fun rdm_q_at(
     close_quantity: u64,
     tick_ms: u64,
 ): RedeemQuote {
-    let redeem_amount = terms.rdm_amt();
+    let redeem_amount = terms.rdmamt();
     let trading_fee = math::mul_down(
-        market.strike_exposure.fee_at(market.expiry, terms.close_px(), close_quantity, tick_ms),
-        protocol_config::band_mult(&market.id, terms.close_prob()),
+        market.strike_exposure.fee_at(market.expiry, terms.cl_px(), close_quantity, tick_ms),
+        protocol_config::bnd_ml(&market.id, terms.cl_prb()),
     ).min(redeem_amount);
-    let builder_fee = bldr_fee_amt(bfee, close_quantity).min(redeem_amount - trading_fee);
+    let builder_fee = bf_amt(bfee, close_quantity).min(redeem_amount - trading_fee);
     let inventory_impact_rebate = terms.rebate();
     RedeemQuote {
         close_quantity,
-        probability: terms.close_prob(),
+        probability: terms.cl_prb(),
         proceeds: redeem_amount + inventory_impact_rebate - trading_fee - builder_fee,
         trading_fee,
         builder_fee,
@@ -3342,9 +3385,11 @@ fun rdm_q_at(
     }
 }
 
+/// empty_mint_quote
+///
 /// The quote returned beside a reason when a mint is refunded before it could
 /// be quoted.
-fun empty_mint_q(): MintQuote {
+fun e_mntq(): MintQuote {
     MintQuote {
         quantity: 0,
         entry_probability: 0,
@@ -3358,9 +3403,11 @@ fun empty_mint_q(): MintQuote {
     }
 }
 
+/// empty_redeem_quote
+///
 /// The quote returned beside a reason when a sell is refunded before it could
 /// be quoted.
-fun empty_rdm_q(close_quantity: u64): RedeemQuote {
+fun e_rdmq(close_quantity: u64): RedeemQuote {
     RedeemQuote {
         close_quantity,
         probability: 0,
@@ -3387,17 +3434,21 @@ fun ewma_penalty(
     penalty
 }
 
+/// builder_fee_amount
+///
 /// A trade's builder fee: `quantity * bfee`, rounded down, where `bfee` is the
 /// capped fee per contract in FLOAT_SCALING of the $1 payout. Nondecreasing in
 /// quantity, which keeps the all-in budget search exact (RP-36).
-fun bldr_fee_amt(bfee: u64, quantity: u64): u64 {
+fun bf_amt(bfee: u64, quantity: u64): u64 {
     math::mul_down(quantity, bfee)
 }
 
+/// pay_fee
+///
 /// Send `amount` of `from` to `recipient`, unless the send would abort the
 /// transaction (`denied`): then the fee stays in `from`, which the caller moves
 /// into market cash. `recipient` is read only for a nonzero fee.
-fun pay_fee(
+fun payfee(
     from: &mut Balance<USDC>,
     amount: u64,
     recipient: Option<address>,
@@ -3467,7 +3518,7 @@ public fun quote_mint_for_testing(
     market.compute_mint_quote(
         &terms,
         penalty_fee,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         clock,
     )
 }
@@ -3504,7 +3555,7 @@ public fun quote_mint_for_account_for_testing(
     market.compute_mint_quote(
         &terms,
         penalty_fee,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         clock,
     )
 }
@@ -3540,7 +3591,7 @@ public fun quote_mint_exact_cost_for_account_for_testing(
     market.compute_mint_quote(
         &terms,
         penalty_fee,
-        config.fee_incentive_subsidy_rate(),
+        config.fee_incentive_subsidy_rate_for(market.propbook_underlying_id),
         clock,
     )
 }

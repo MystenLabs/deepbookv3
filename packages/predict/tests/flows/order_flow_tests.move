@@ -108,6 +108,20 @@ const INCENTIVES: u64 = 10_000_000;
 const RESERVED_SUBSIDY: u64 = 4_000;
 /// ALL_IN_COST - RESERVED_SUBSIDY: the trader pays the fee less the subsidy.
 const SUBSIDIZED_COST: u64 = 2_015_974;
+/// The market's underlying's own 40% subsidy rate, against the global 20%, what it
+/// reserves on the 20_000 subsidy bound (0.4 * 20_000), and the trader's cost
+/// (ALL_IN_COST - 8_000).
+const OWN_SUBSIDY_RATE: u64 = 400_000_000;
+const OWN_RATE_SUBSIDY: u64 = 8_000;
+const OWN_RATE_COST: u64 = 2_011_974;
+/// The rest of that fee schedule. Fee terms and the entry band reach only markets
+/// created after it, so the market under test keeps its own.
+const SCHEDULE_BASE_FEE: u64 = 185_600_000;
+const SCHEDULE_MIN_FEE: u64 = 49_000_000;
+const SCHEDULE_WINDOW_MS: u64 = 60_000;
+const SCHEDULE_MULTIPLIER: u64 = 1_500_000_000;
+const SCHEDULE_MIN_ENTRY: u64 = 150_000_000;
+const SCHEDULE_MAX_ENTRY: u64 = 850_000_000;
 /// A trade's builder fee of 0.0005 per $1 contract, in FLOAT_SCALING, and
 /// that fee on QUANTITY: 4e6 * 0.0005.
 const BUILDER_FEE_PER_CONTRACT: u64 = 500_000;
@@ -927,6 +941,65 @@ fun a_subsidized_fill_uses_the_reservation_once() {
     helpers::assert_market_backed_bundle(&market);
     destroy(change);
     destroy(kept);
+    finish(fx, market, account);
+}
+
+/// With its own fee schedule, the market's underlying sets the rate the commit
+/// reserves at and the fill uses, not the global 20%.
+#[test]
+fun a_commit_reserves_at_its_underlying_s_own_rate() {
+    let (mut fx, mut market, mut account) = setup();
+    fund_incentives(&mut fx, &mut market);
+    schedule_own_rate(&mut fx, &mut market);
+    let incentives_before = helpers::market(&market).fee_incentive_balance();
+    let mut receipt = admit(&mut fx, &mut market, &mut account, QUANTITY, NO_PROBABILITY_CAP);
+    let subsidy = commit_at(&mut fx, &mut market, &mut receipt, TAU, live_price());
+    assert_eq!(subsidy.value(), OWN_RATE_SUBSIDY);
+    assert_eq!(
+        helpers::market(&market).fee_incentive_balance(),
+        incentives_before - OWN_RATE_SUBSIDY,
+    );
+
+    let (reason, kept, change, _, amount, fee, _, _, used, _) = fill(
+        &mut fx,
+        &mut market,
+        receipt,
+        escrow(BUDGET + ORDER_FEE, subsidy),
+    );
+
+    assert_eq!(reason, 0);
+    assert_eq!(used, OWN_RATE_SUBSIDY);
+    assert_eq!(fee, TRADING_FEE);
+    assert_eq!(amount, OWN_RATE_COST);
+    assert_eq!(change.value(), BUDGET - OWN_RATE_COST);
+    helpers::assert_market_backed_bundle(&market);
+    destroy(change);
+    destroy(kept);
+    finish(fx, market, account);
+}
+
+/// The published preview quotes the same own rate the commit reserves at.
+#[test]
+fun quote_mint_subsidizes_at_its_underlying_s_own_rate() {
+    let (mut fx, mut market, account) = setup();
+    fund_incentives(&mut fx, &mut market);
+    schedule_own_rate(&mut fx, &mut market);
+    let pricer = fx.load_pricer_bundle(&market);
+    let (clock, ctx) = fx.clock_and_ctx();
+    let quote = helpers::market(&market).quote_mint(
+        helpers::config(&market),
+        &pricer,
+        helpers::strike_tick(),
+        helpers::pos_inf_tick(),
+        0,
+        QUANTITY,
+        true,
+        clock,
+        ctx,
+    );
+    assert_eq!(quote.trading_fee(), TRADING_FEE);
+    assert_eq!(quote.fee_incentive_subsidy(), OWN_RATE_SUBSIDY);
+    assert_eq!(quote.all_in_cost(), OWN_RATE_COST);
     finish(fx, market, account);
 }
 
@@ -2375,6 +2448,33 @@ fun an_exact_cost_mint_sizes_against_the_banded_fee() {
     finish(fx, market, account);
 }
 
+/// A market created on an underlying with its own fee schedule copies that
+/// schedule's bands, not the template's: under its own 2x band from 40c to 60c the
+/// mint fill pays twice the fee, where the template's 10x band over every price would
+/// charge ten times.
+#[test]
+fun a_scheduled_underlying_s_market_charges_its_own_fee_bands() {
+    let (mut fx, mut market, mut account) = scheduled_setup(
+        vector[0, ONE_DOLLAR, TEN_X],
+        vector[FORTY_CENTS, SIXTY_CENTS, TWO_X],
+    );
+    let mut receipt = admit(&mut fx, &mut market, &mut account, QUANTITY, NO_PROBABILITY_CAP);
+    let subsidy = commit_at(&mut fx, &mut market, &mut receipt, TAU, live_price());
+    let (reason, kept, change, _, amount, fee, _, _, _, _) = fill(
+        &mut fx,
+        &mut market,
+        receipt,
+        escrow(BUDGET + ORDER_FEE, subsidy),
+    );
+    assert_eq!(reason, 0);
+    assert_eq!(fee, BANDED_TRADING_FEE);
+    assert_eq!(amount, BANDED_ALL_IN_COST);
+    helpers::assert_market_backed_bundle(&market);
+    destroy(change);
+    destroy(kept);
+    finish(fx, market, account);
+}
+
 /// A template change reaches only markets created after it: a market created
 /// with no bands keeps charging the fee once after a 10x band over every price.
 #[test]
@@ -2503,6 +2603,32 @@ fun banded_setup(bands: vector<u64>): (Fixture, MarketBundle, AccountBundle) {
         bands,
     );
     fx.cutover();
+    take_live(fx, expiry_id, trader)
+}
+
+/// `setup` over a market created after the fee-band template is set to
+/// `template_bands` and its underlying's own fee schedule to `own_bands`. The fixture
+/// has already cut over.
+fun scheduled_setup(
+    template_bands: vector<u64>,
+    own_bands: vector<u64>,
+): (Fixture, MarketBundle, AccountBundle) {
+    let (fx, expiry_id, trader) = helpers::setup_scheduled_live_market(
+        test_constants::default_expiry_ms(),
+        live_price(),
+        template_bands,
+        own_bands,
+    );
+    take_live(fx, expiry_id, trader)
+}
+
+/// Allow the order-flow witness on the market, and take the market and the trader's
+/// account in the trader's transaction.
+fun take_live(
+    mut fx: Fixture,
+    expiry_id: ID,
+    trader: helpers::Trader,
+): (Fixture, MarketBundle, AccountBundle) {
     let mut market = fx.take_market_bundle(expiry_id);
     set_witness(&mut fx, &mut market, true);
     helpers::return_market_bundle(market);
@@ -2530,6 +2656,24 @@ fun setup_at(expiry_ms: u64): (Fixture, MarketBundle, AccountBundle) {
 fun fund_incentives(fx: &mut Fixture, market: &mut MarketBundle) {
     fx.sponsor_fee_incentives_bundle(market, INCENTIVES);
     fx.rebalance_expiry_cash_bundle(market);
+}
+
+/// Give the market's underlying its own fee schedule at OWN_SUBSIDY_RATE.
+fun schedule_own_rate(fx: &mut Fixture, market: &mut MarketBundle) {
+    let (admin_cap, clock, _) = fx.admin_parts();
+    helpers::config_mut(market).set_underlying_fees(
+        admin_cap,
+        test_constants::propbook_underlying_id(),
+        SCHEDULE_BASE_FEE,
+        SCHEDULE_MIN_FEE,
+        SCHEDULE_WINDOW_MS,
+        SCHEDULE_MULTIPLIER,
+        OWN_SUBSIDY_RATE,
+        SCHEDULE_MIN_ENTRY,
+        SCHEDULE_MAX_ENTRY,
+        vector[],
+        clock,
+    );
 }
 
 /// Take market cash down to `cash` with no liability change (a test-only

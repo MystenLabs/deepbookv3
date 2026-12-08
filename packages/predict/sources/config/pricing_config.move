@@ -30,11 +30,13 @@ public struct PricingConfig has store {
 
 // === Public-Package Functions ===
 
-public(package) fun pyth_fwd(config: &PricingConfig): bool {
+/// use_pyth_spot_for_forward
+public(package) fun py_fwd(config: &PricingConfig): bool {
     config.use_pyth_spot_for_forward
 }
 
-public(package) fun pyth_age(config: &PricingConfig): u64 {
+/// pyth_spot_freshness_ms
+public(package) fun py_age(config: &PricingConfig): u64 {
     config.pyth_spot_freshness_ms
 }
 
@@ -42,7 +44,8 @@ public(package) fun bs_age(config: &PricingConfig): u64 {
     config.block_scholes_price_freshness_ms
 }
 
-public(package) fun svi_age(config: &PricingConfig): u64 {
+/// block_scholes_svi_freshness_ms
+public(package) fun sv_age(config: &PricingConfig): u64 {
     config.block_scholes_svi_freshness_ms
 }
 
@@ -55,21 +58,25 @@ public(package) fun new(): PricingConfig {
     }
 }
 
-public(package) fun set_use_pyth_spot_for_forward(config: &mut PricingConfig, enabled: bool) {
+/// set_use_pyth_spot_for_forward
+public(package) fun st_upf(config: &mut PricingConfig, enabled: bool) {
     config.use_pyth_spot_for_forward = enabled;
 }
 
-public(package) fun set_pyth_spot_freshness_ms(config: &mut PricingConfig, value: u64) {
-    config_constants::chk_pyage(value);
+/// set_pyth_spot_freshness_ms
+public(package) fun st_psf(config: &mut PricingConfig, value: u64) {
+    config_constants::ck_pya(value);
     config.pyth_spot_freshness_ms = value;
 }
 
-public(package) fun set_block_scholes_price_freshness_ms(config: &mut PricingConfig, value: u64) {
-    config_constants::chk_bs_age(value);
+/// set_block_scholes_price_freshness_ms
+public(package) fun st_bpf(config: &mut PricingConfig, value: u64) {
+    config_constants::ck_bsa(value);
     config.block_scholes_price_freshness_ms = value;
 }
 
-public(package) fun set_block_scholes_svi_freshness_ms(config: &mut PricingConfig, value: u64) {
-    config_constants::chk_svi(value);
+/// set_block_scholes_svi_freshness_ms
+public(package) fun st_bsf(config: &mut PricingConfig, value: u64) {
+    config_constants::ck_svi(value);
     config.block_scholes_svi_freshness_ms = value;
 }

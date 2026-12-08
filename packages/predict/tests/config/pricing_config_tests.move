@@ -21,9 +21,9 @@ const SVI_FRESHNESS_ABOVE_MAX: u64 = 120_001;
 #[test]
 fun defaults_are_the_deployed_values() {
     let config = pricing_config::new();
-    assert_eq!(config.pyth_age(), 2_000);
+    assert_eq!(config.py_age(), 2_000);
     assert_eq!(config.bs_age(), 2_000);
-    assert_eq!(config.svi_age(), 60_000);
+    assert_eq!(config.sv_age(), 60_000);
     destroy(config);
 }
 
@@ -35,17 +35,17 @@ fun default_forward_source_is_the_pyth_reanchored_basis() {
     // is that live pricing carries the Block Scholes basis on the Pyth spot, and a
     // macro-vs-getter comparison would pass whichever way that default was flipped.
     let config = pricing_config::new();
-    assert!(config.pyth_fwd());
+    assert!(config.py_fwd());
     destroy(config);
 }
 
 #[test]
 fun set_use_pyth_spot_for_forward_toggles_both_ways() {
     let mut config = pricing_config::new();
-    config.set_use_pyth_spot_for_forward(false);
-    assert!(!config.pyth_fwd());
-    config.set_use_pyth_spot_for_forward(true);
-    assert!(config.pyth_fwd());
+    config.st_upf(false);
+    assert!(!config.py_fwd());
+    config.st_upf(true);
+    assert!(config.py_fwd());
     destroy(config);
 }
 
@@ -54,32 +54,32 @@ fun set_use_pyth_spot_for_forward_toggles_both_ways() {
 #[test]
 fun set_pyth_spot_freshness_ms_updates() {
     let mut config = pricing_config::new();
-    config.set_pyth_spot_freshness_ms(VALID_PYTH_SPOT_FRESHNESS_MS);
-    assert_eq!(config.pyth_age(), VALID_PYTH_SPOT_FRESHNESS_MS);
+    config.st_psf(VALID_PYTH_SPOT_FRESHNESS_MS);
+    assert_eq!(config.py_age(), VALID_PYTH_SPOT_FRESHNESS_MS);
     destroy(config);
 }
 
 #[test]
 fun set_pyth_spot_freshness_ms_accepts_endpoints() {
     let mut config = pricing_config::new();
-    config.set_pyth_spot_freshness_ms(1);
-    assert_eq!(config.pyth_age(), 1);
-    config.set_pyth_spot_freshness_ms(60_000);
-    assert_eq!(config.pyth_age(), 60_000);
+    config.st_psf(1);
+    assert_eq!(config.py_age(), 1);
+    config.st_psf(60_000);
+    assert_eq!(config.py_age(), 60_000);
     destroy(config);
 }
 
 #[test, expected_failure(abort_code = config_constants::EInvalidPythSpotFreshnessMs)]
 fun set_pyth_spot_freshness_ms_zero_aborts() {
     let mut config = pricing_config::new();
-    config.set_pyth_spot_freshness_ms(0);
+    config.st_psf(0);
     abort 999
 }
 
 #[test, expected_failure(abort_code = config_constants::EInvalidPythSpotFreshnessMs)]
 fun set_pyth_spot_freshness_ms_above_max_aborts() {
     let mut config = pricing_config::new();
-    config.set_pyth_spot_freshness_ms(FRESHNESS_ABOVE_MAX);
+    config.st_psf(FRESHNESS_ABOVE_MAX);
     abort 999
 }
 
@@ -88,7 +88,7 @@ fun set_pyth_spot_freshness_ms_above_max_aborts() {
 #[test]
 fun set_block_scholes_price_freshness_ms_updates() {
     let mut config = pricing_config::new();
-    config.set_block_scholes_price_freshness_ms(VALID_BLOCK_SCHOLES_PRICE_FRESHNESS_MS);
+    config.st_bpf(VALID_BLOCK_SCHOLES_PRICE_FRESHNESS_MS);
     assert_eq!(config.bs_age(), VALID_BLOCK_SCHOLES_PRICE_FRESHNESS_MS);
     destroy(config);
 }
@@ -96,9 +96,9 @@ fun set_block_scholes_price_freshness_ms_updates() {
 #[test]
 fun set_block_scholes_price_freshness_ms_accepts_endpoints() {
     let mut config = pricing_config::new();
-    config.set_block_scholes_price_freshness_ms(1);
+    config.st_bpf(1);
     assert_eq!(config.bs_age(), 1);
-    config.set_block_scholes_price_freshness_ms(60_000);
+    config.st_bpf(60_000);
     assert_eq!(config.bs_age(), 60_000);
     destroy(config);
 }
@@ -106,14 +106,14 @@ fun set_block_scholes_price_freshness_ms_accepts_endpoints() {
 #[test, expected_failure(abort_code = config_constants::EInvalidBlockScholesPriceFreshnessMs)]
 fun set_block_scholes_price_freshness_ms_zero_aborts() {
     let mut config = pricing_config::new();
-    config.set_block_scholes_price_freshness_ms(0);
+    config.st_bpf(0);
     abort 999
 }
 
 #[test, expected_failure(abort_code = config_constants::EInvalidBlockScholesPriceFreshnessMs)]
 fun set_block_scholes_price_freshness_ms_above_max_aborts() {
     let mut config = pricing_config::new();
-    config.set_block_scholes_price_freshness_ms(FRESHNESS_ABOVE_MAX);
+    config.st_bpf(FRESHNESS_ABOVE_MAX);
     abort 999
 }
 
@@ -122,31 +122,31 @@ fun set_block_scholes_price_freshness_ms_above_max_aborts() {
 #[test]
 fun set_block_scholes_svi_freshness_ms_updates() {
     let mut config = pricing_config::new();
-    config.set_block_scholes_svi_freshness_ms(VALID_BLOCK_SCHOLES_SVI_FRESHNESS_MS);
-    assert_eq!(config.svi_age(), VALID_BLOCK_SCHOLES_SVI_FRESHNESS_MS);
+    config.st_bsf(VALID_BLOCK_SCHOLES_SVI_FRESHNESS_MS);
+    assert_eq!(config.sv_age(), VALID_BLOCK_SCHOLES_SVI_FRESHNESS_MS);
     destroy(config);
 }
 
 #[test]
 fun set_block_scholes_svi_freshness_ms_accepts_endpoints() {
     let mut config = pricing_config::new();
-    config.set_block_scholes_svi_freshness_ms(1);
-    assert_eq!(config.svi_age(), 1);
-    config.set_block_scholes_svi_freshness_ms(120_000);
-    assert_eq!(config.svi_age(), 120_000);
+    config.st_bsf(1);
+    assert_eq!(config.sv_age(), 1);
+    config.st_bsf(120_000);
+    assert_eq!(config.sv_age(), 120_000);
     destroy(config);
 }
 
 #[test, expected_failure(abort_code = config_constants::EInvalidBlockScholesSVIFreshnessMs)]
 fun set_block_scholes_svi_freshness_ms_zero_aborts() {
     let mut config = pricing_config::new();
-    config.set_block_scholes_svi_freshness_ms(0);
+    config.st_bsf(0);
     abort 999
 }
 
 #[test, expected_failure(abort_code = config_constants::EInvalidBlockScholesSVIFreshnessMs)]
 fun set_block_scholes_svi_freshness_ms_above_max_aborts() {
     let mut config = pricing_config::new();
-    config.set_block_scholes_svi_freshness_ms(SVI_FRESHNESS_ABOVE_MAX);
+    config.st_bsf(SVI_FRESHNESS_ABOVE_MAX);
     abort 999
 }
