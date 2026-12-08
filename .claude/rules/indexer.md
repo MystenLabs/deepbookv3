@@ -18,6 +18,18 @@ Deliberately minimal after the 2026-07-06 rules cleanup: this file covers only t
 - The server creates 3 separate connection pools (reader / writer / margin poller) against the same Postgres — monitor total connections when diagnosing pool exhaustion.
 - Pre-push: `cargo fmt -p deepbook-server` (CI fails on formatting) and `cargo build -p deepbook-server`.
 
+## Adding an indexer pipeline
+
+Before shipping a new pipeline, prevent both silent event filtering and a checkpoint-zero startup stall:
+
+- Verify the event's on-chain type-origin package separately for mainnet and testnet, and update the appropriate package allowlists in `crates/indexer/src/lib.rs` while preserving older origins. Check handler matching in `crates/indexer/src/traits.rs` and add a regression for the actual event type and environment; the newest package deployment address is not necessarily the event's type origin.
+- Register the handler in `crates/indexer/src/main.rs` and verify the deployment enables its package group. Check schema and migrations needed to persist its events.
+- Review and, where needed, update `deepbook:firstCheckpoint` in the matching `sui-operations/pulumi/apps/deepbook/Pulumi.<environment>.yaml` configuration, and verify the rendered indexer arguments contain `--first-checkpoint`. Link the companion operations PR before rollout. With no watermark, explicit start, or retention boundary, the framework initializes a pipeline at checkpoint zero, which may no longer exist in the checkpoint store.
+- Choose an inclusive boundary that covers all required event history and is available in the checkpoint store. Use the event's introduction checkpoint, or justify a later boundary with an on-chain event query whose available range covers the entire skipped interval. Record the query, network, checkpoint, and result in the rollout evidence; an empty indexer table is not proof that no events were emitted.
+- Check existing watermarks before rollout. `--first-checkpoint` only initializes missing watermarks; it does not override an existing zero or lagging watermark. Never delete or reset progress as part of routine deployment. Coordinate recovery separately when needed. The configured default applies to every pipeline without a watermark, so verify coverage for all such pipelines and for database rebuilds; keep the checked-in configuration consistent with the deployed arguments.
+- Verify ingestion-cohort behavior against the framework revision pinned in `Cargo.lock`. Cohorts can isolate a far-behind pipeline's ingestion backpressure, but do not fix missing checkpoints, unrecognized package origins, or shared resource pressure. See the pinned framework's `cohort.rs`, `Indexer::run`, and `add_pipeline` implementations.
+- Validate the candidate on testnet before mainnet. Check actual decoded event rows as well as watermark advancement, and confirm existing pipelines continue advancing. Follow the [indexer recovery notes](../../crates/indexer/README.md) for the prior event-origin and checkpoint-boundary failure.
+
 ## Full-node reads are gRPC, not JSON-RPC
 
 Sui deactivated JSON-RPC on 2026-07-31. The server reads the chain over `sui.rpc.v2` gRPC (`sui-rpc` crate); `crates/server/src/grpc.rs` owns every call. The indexer never talked to a node — it ingests checkpoints from the remote store — so it was never affected. Three gotchas, each of which fails *silently or misleadingly*:

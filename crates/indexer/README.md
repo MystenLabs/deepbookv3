@@ -8,7 +8,7 @@ applications or analysis.
 
 ## Checkpoint decoder compatibility
 
-The Core indexer must decode every transaction in a checkpoint before it can filter DeepBook events. The older Sui revision `3c0f387e` rejects `TransactionExpiration::Validity` (variant 3), which is present in public Testnet checkpoint 384489661. The workspace now locks the Sui dependency family to `ceaaff1cc84c1ba2f12c4e7928914ece81fbdd0f`, with compatible Diesel dependencies and Rust 1.96.1 image builders.
+The Core indexer must decode every transaction in a checkpoint before it can filter DeepBook events. The older Sui revision `3c0f387e` rejects `TransactionExpiration::Validity` (variant 3), which is present in public Testnet checkpoint 384489661. The workspace now locks the Sui dependency family to `25e8dad32548bef9386a084f45e5ef233817d81b`, whose SDK supports ML-DSA-65 signatures. The previous SDK rejected signature scheme `0x07` in checkpoint `411075747`, stalling all committed Testnet pipelines at `411075746`. The regression suite retains that checkpoint, checks all 11 transactions decode, and verifies a byte-for-byte BCS roundtrip.
 
 `cargo test -p deepbook-indexer --test checkpoint_compatibility_tests --locked` decodes the public transaction `FR9z9yLfmHEJBKRvRqsd6qoK4Ty6fXYFMj5EH3e5Ukk` from checkpoint 384489661, checks its digest and allowed proposers, and verifies byte-for-byte BCS roundtrip.
 
