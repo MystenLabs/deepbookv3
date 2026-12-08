@@ -1566,6 +1566,8 @@ public fun try_pay_settled(
 
 // === Public-Package Functions ===
 
+/// pause_mint
+///
 /// Force `mint_paused = true` through the registry's `PauseCap` path. This cannot
 /// unpause and does not apply the package-version gate.
 public(package) fun ps_mnt(market: &mut ExpiryMarket) {
@@ -1573,6 +1575,8 @@ public(package) fun ps_mnt(market: &mut ExpiryMarket) {
     config_events::mk_ps(market.id(), true);
 }
 
+/// receive_cash
+///
 /// Receive pool-provided cash without interpreting pool allocation policy.
 public(package) fun recv_c(market: &mut ExpiryMarket, cash: Balance<USDC>) {
     market.cash.receive(cash);
@@ -1584,6 +1588,8 @@ public(package) fun inc_in(market: &mut ExpiryMarket, incentives: Balance<USDC>)
     market.fee_incentive_balance.join(incentives);
 }
 
+/// stamp_valuation
+///
 /// Stamp this market for the flush freezing it: capture the two cash rows (this
 /// call IS the snapshot instant) and activate the tree snapshot. A surviving
 /// stamp being replaced is stale by construction — `begin_val` bumped the
@@ -1598,6 +1604,8 @@ public(package) fun stmp_v(market: &mut ExpiryMarket, flush_seq: u64) {
     market.strike_exposure.st_snp(flush_seq);
 }
 
+/// clear_valuation_stamp
+///
 /// Retire the stamp once its valuation is folded, consuming the tree snapshot
 /// with it (purging retained husks — this generation's or a stale one's). Later
 /// trades are invisible to the folded figure: as-of-snapshot semantics.
@@ -1636,6 +1644,8 @@ public(package) fun snapshot_nav(market: &ExpiryMarket, frozen: &FrozenPricer): 
     snapshot_free_cash.saturating_sub(liability)
 }
 
+/// waiting_order_cash_need
+///
 /// Return the summed cash need of the market's admitted orders, which
 /// `rebalance_expiry_cash` keeps a live market funded with above required cash.
 public(package) fun w_need(market: &ExpiryMarket): u64 {
@@ -1644,6 +1654,8 @@ public(package) fun w_need(market: &ExpiryMarket): u64 {
     ledger.waiting_cash_need
 }
 
+/// free_fee_incentives
+///
 /// Release all unused local fee incentives back to the pool reserve.
 public(package) fun fr_inc(market: &mut ExpiryMarket): Balance<USDC> {
     let amount = market.fee_incentive_balance.value();
@@ -1651,6 +1663,8 @@ public(package) fun fr_inc(market: &mut ExpiryMarket): Balance<USDC> {
     market.fee_incentive_balance.split(amount)
 }
 
+/// release_cash
+///
 /// Release pool cash while preserving expiry-local payout backing.
 public(package) fun rel_c(market: &mut ExpiryMarket, amount: u64): Balance<USDC> {
     if (amount == 0) {
@@ -2350,6 +2364,8 @@ fun settle_live_redeem_payment(
 
 // --- Order flow ---
 
+/// admit_mint_inner
+///
 /// `admit_mint`'s body, for an order that names `builder` or none.
 fun adm_mn(
     market: &mut ExpiryMarket,
@@ -2467,6 +2483,8 @@ fun adm_mn(
     }
 }
 
+/// admit_sell_inner
+///
 /// `admit_sell`'s body, for a sell that names `builder` or none.
 fun adm_sl(
     market: &mut ExpiryMarket,
@@ -2546,6 +2564,8 @@ fun adm_sl(
     receipt.max_premium = bfee;
 }
 
+/// builder_terms
+///
 /// The code and capped fee per contract an order's optional `builder` names, or
 /// `(none, 0)` without one.
 fun bterms(builder: &Option<BuilderFee>, config: &ProtocolConfig): (Option<ID>, u64) {
@@ -2555,6 +2575,8 @@ fun bterms(builder: &Option<BuilderFee>, config: &ProtocolConfig): (Option<ID>, 
     (option::some(builder.code_id()), capfee(config, builder.fee_per_contract()))
 }
 
+/// capped_builder_fee
+///
 /// A named builder fee per contract as a trade pays it: capped at
 /// `protocol_config::builder_fee_cap`, never refused, so lowering the cap never
 /// breaks a trade. Admission and the builder quotes share it.
@@ -2622,6 +2644,8 @@ fun admit_gates(
     )
 }
 
+/// quote_now
+///
 /// The quote core behind the published mint previews, at tick `now` with the
 /// configured subsidy rate capped by the market's incentive balance.
 fun q_now(
@@ -2659,6 +2683,8 @@ fun q_now(
     quote
 }
 
+/// quote_sell
+///
 /// The close a sell fill prices at the clock for an open receipt, charging the
 /// capped `bfee`, without the trader's floors. Both sell quotes share it.
 fun q_sell(
@@ -2687,6 +2713,8 @@ fun q_sell(
     quote
 }
 
+/// fill_mint
+///
 /// Fill a committed mint at its tick `pricer` and return `0`, its quote, and
 /// the referral fee, recording the new position in `receipt`. Otherwise return
 /// the refund reason before anything moves: 1, 2, 4, or 8 (see `try_fill`). The
@@ -2777,6 +2805,8 @@ fun f_mint(
     (0, quote, referral_fee)
 }
 
+/// fill_close
+///
 /// Close a committed sell's position at its tick `pricer` and return `0`,
 /// whether a partial close left a remainder (recorded in `receipt` as its
 /// replacement order), and the quote. Otherwise return the refund reason before
@@ -2942,6 +2972,8 @@ fun reopen(receipt: OrderReceipt): Option<OrderReceipt> {
     option::some(to_opn(receipt))
 }
 
+/// to_open_receipt
+///
 /// The canonical open stage: the parties, the range, the last snapshot, and
 /// the position (`order_id`, `root_id`, `opened_at_ms`, `held_quantity`) stay,
 /// and the kind and every request, timing, channel, escrow, and price field is
@@ -2995,6 +3027,7 @@ fun to_opn(receipt: OrderReceipt): OrderReceipt {
     }
 }
 
+/// drop_receipt
 fun drp_rc(receipt: OrderReceipt) {
     let OrderReceipt { .. } = receipt;
 }
@@ -3012,6 +3045,8 @@ fun parties(account: &Account, builder_code_id: Option<ID>): OrderParties {
     }
 }
 
+/// order_flow_ledger_mut
+///
 /// Borrow the market's `OrderFlowLedger`, creating it on the first admission.
 fun ldg_mt(market: &mut ExpiryMarket): &mut OrderFlowLedger {
     if (!market.id.exists_(OrderFlowLedgerKey())) {
@@ -3140,6 +3175,8 @@ fun price_mint(
     (terms, quote, liability_after, 0)
 }
 
+/// quantity_for_cost_at_tick
+///
 /// Size an all-in-budget mint over `range` at a tick: `quote_exact_cost_terms`'
 /// search, probed by `mint_q_at`, which is what the fill charges. The
 /// largest lot-rounded quantity whose all-in cost fits `max_cost`, stepped down
@@ -3214,6 +3251,8 @@ fun cq_at(
     if (lo == 0) budget_quantity else lo * lot
 }
 
+/// cost_at_tick
+///
 /// All-in cost of minting `quantity` over `range` at a tick, from the helper the
 /// fill charges with. A quote that cannot be built never fits a budget.
 fun c_at_t(
@@ -3284,6 +3323,8 @@ fun mint_q_at(
     })
 }
 
+/// price_close
+///
 /// Price a queued sell at a tick against its own floors. Returns the close terms
 /// (or `none`), the quote, and the refund reason (`0` with terms): 2 when the
 /// close cannot be priced, 1 below `min_probability` or `min_proceeds`.
@@ -3342,6 +3383,8 @@ fun rdm_q_at(
     }
 }
 
+/// empty_mint_quote
+///
 /// The quote returned beside a reason when a mint is refunded before it could
 /// be quoted.
 fun e_mntq(): MintQuote {
@@ -3358,6 +3401,8 @@ fun e_mntq(): MintQuote {
     }
 }
 
+/// empty_redeem_quote
+///
 /// The quote returned beside a reason when a sell is refunded before it could
 /// be quoted.
 fun e_rdmq(close_quantity: u64): RedeemQuote {
@@ -3387,6 +3432,8 @@ fun ewma_penalty(
     penalty
 }
 
+/// builder_fee_amount
+///
 /// A trade's builder fee: `quantity * bfee`, rounded down, where `bfee` is the
 /// capped fee per contract in FLOAT_SCALING of the $1 payout. Nondecreasing in
 /// quantity, which keeps the all-in budget search exact (RP-36).
@@ -3394,6 +3441,8 @@ fun bf_amt(bfee: u64, quantity: u64): u64 {
     math::mul_down(quantity, bfee)
 }
 
+/// pay_fee
+///
 /// Send `amount` of `from` to `recipient`, unless the send would abort the
 /// transaction (`denied`): then the fee stays in `from`, which the caller moves
 /// into market cash. `recipient` is read only for a nonzero fee.

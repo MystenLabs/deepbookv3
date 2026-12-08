@@ -177,6 +177,7 @@ fun init(witness: PLP, ctx: &mut TxContext) {
     xf_mc(metadata_cap, ctx);
 }
 
+/// init_plp
 fun in_plp(witness: PLP, ctx: &mut TxContext): (ID, MetadataCap<PLP>) {
     let (initializer, treasury_cap) = coin_registry::new_currency_with_otw(
         witness,
@@ -192,11 +193,13 @@ fun in_plp(witness: PLP, ctx: &mut TxContext): (ID, MetadataCap<PLP>) {
     (vault_id, metadata_cap)
 }
 
+/// transfer_metadata_cap
 #[allow(lint(self_transfer))]
 fun xf_mc(metadata_cap: MetadataCap<PLP>, ctx: &TxContext) {
     transfer::public_transfer(metadata_cap, ctx.sender());
 }
 
+/// share_vault
 fun sh_vlt(treasury_cap: TreasuryCap<PLP>, ctx: &mut TxContext): ID {
     let vault = PoolVault {
         id: object::new(ctx),
@@ -951,6 +954,8 @@ public fun cancel_withdraw_request(
     );
 }
 
+/// new_valuation_proof
+///
 /// Construct the flush-start proof. Called only by
 /// `registry::generate_pool_valuation_proof` after it validates the
 /// `PoolValuationCap` against the registry allowlist.
@@ -958,6 +963,8 @@ public(package) fun nw_prf(): PoolValuationProof {
     PoolValuationProof {}
 }
 
+/// register_expiry
+///
 /// Register a freshly created expiry market with the pool as an accounting row,
 /// snapshotting its fee-incentive lifetime cap from `fee_incentive_lifetime_cap_rate`.
 /// No cash moves: the market is not mintable until `rebalance_expiry_cash` funds
@@ -1036,6 +1043,8 @@ fun pool_value(
     gross_pool_value.saturating_sub(exclusion + frozen_pending_protocol_profit)
 }
 
+/// sweep_or_rebalance
+///
 /// Sweep a settled market, rebalance a live market, or leave an expired unsettled
 /// market unchanged. Returns true when the market is settled and swept.
 fun sw_bal(
@@ -1056,6 +1065,7 @@ fun sw_bal(
     }
 }
 
+/// rebalance_live
 fun rb_liv(
     vault: &mut PoolVault,
     market: &mut ExpiryMarket,
@@ -1101,6 +1111,7 @@ fun top_up_live(
     );
 }
 
+/// sweep_live
 fun sw_liv(
     vault: &mut PoolVault,
     market: &mut ExpiryMarket,
@@ -1125,6 +1136,8 @@ fun sw_liv(
     );
 }
 
+/// sync_fee_incentives
+///
 /// Top a live market's fee-incentive balance up to the configured live target share
 /// of its allocation cap, from the pool reserve and within its lifetime cap. Never
 /// takes a balance back: a market already above the target receives nothing.
@@ -1160,6 +1173,8 @@ fun sy_inc(
     );
 }
 
+/// cash_terms
+///
 /// The target cash to hold and the upper sweep band for one expiry.
 ///
 /// `target_cash` is the largest of one buffer above the expiry-cash required
@@ -1183,6 +1198,8 @@ fun c_trms(market: &ExpiryMarket, initial_expiry_cash: u64): (u64, u64) {
     (target_cash, sweep_threshold_cash)
 }
 
+/// sweep_settled
+///
 /// Settled-market sweep: deactivate the expiry, return its free cash to idle,
 /// report the expiry's lifetime PnL and its change since the last report,
 /// materialize its terminal profit, and return unused fee incentives to the pool
@@ -1271,6 +1288,8 @@ fun materialize(vault: &mut PoolVault, config: &ProtocolConfig, expiry_market_id
     );
 }
 
+/// start_valuation
+///
 /// Engage the valuation flag, mint this flush's ordinal, and record its frozen
 /// facts — the active expiry set, the start time, and each LP queue's
 /// eligibility cutoff — after requiring a bootstrapped pool with nonzero PLP
@@ -1311,6 +1330,8 @@ fun st_val(
         });
 }
 
+/// discard_valuation
+///
 /// Discard the in-flight valuation, release the flag, and report how far it got.
 /// Discard the in-flight valuation and release the flag. Called only by
 /// `st_val` when a new flush supersedes a prior one:
@@ -1341,6 +1362,8 @@ fun chk_no_stage(vault: &PoolVault) {
     };
 }
 
+/// check_not_yet_valued
+///
 /// Abort when the market was already valued this flush (exactly-once);
 /// set membership is the caller's skip decision, not an abort.
 /// The exactly-once completeness proof: the valued set must equal the snapshot
