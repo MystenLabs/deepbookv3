@@ -157,17 +157,17 @@ fun bounded_range(): RangePrice {
 
 // Fixture prerequisites must not throw the policy abort expected from the target call.
 fun assert_admissible_probability(config: &StrikeExposureConfig, probability: u64) {
-    assert!(probability >= config.min_prob());
-    assert!(probability <= config.max_prob());
+    assert!(probability >= config.mn_prb());
+    assert!(probability <= config.mx_prb());
 }
 
 #[test]
 fun finite_boundaries_each_pay_the_floor() {
     let mut config = strike_exposure_config::new();
-    config.set_base(1);
+    config.st_bas(1);
     let price = bounded_range();
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::default_expiry_ms(),
             &price,
             test_constants::usdc_unit(),
@@ -181,7 +181,7 @@ fun finite_boundaries_each_pay_the_floor() {
 #[test]
 fun above_and_below_pay_one_floor_and_whole_line_pays_none() {
     let mut config = strike_exposure_config::new();
-    config.set_base(1);
+    config.st_bas(1);
     let mut fx = helpers::setup_market_default();
     let expiry_id = fx.create_expiry(test_constants::default_expiry_ms());
     let mut market = fx.take_market_bundle(expiry_id);
@@ -203,7 +203,7 @@ fun above_and_below_pay_one_floor_and_whole_line_pays_none() {
     config.assert_range_mint_probability_policy(&above);
     config.assert_range_mint_probability_policy(&below);
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::default_expiry_ms(),
             &above,
             test_constants::usdc_unit(),
@@ -212,7 +212,7 @@ fun above_and_below_pay_one_floor_and_whole_line_pays_none() {
         ONE_DEFAULT_FLOOR,
     );
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::default_expiry_ms(),
             &below,
             test_constants::usdc_unit(),
@@ -221,7 +221,7 @@ fun above_and_below_pay_one_floor_and_whole_line_pays_none() {
         ONE_DEFAULT_FLOOR,
     );
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::default_expiry_ms(),
             &whole,
             test_constants::usdc_unit(),
@@ -244,7 +244,7 @@ fun finite_zero_and_one_probabilities_still_pay_two_floors() {
     assert_eq!(price.lower_up(), option::some(1_000_000_000));
     assert_eq!(price.higher_up(), option::some(0));
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::default_expiry_ms(),
             &price,
             test_constants::usdc_unit(),
@@ -258,11 +258,11 @@ fun finite_zero_and_one_probabilities_still_pay_two_floors() {
 #[test]
 fun leg_amounts_round_separately_before_summing() {
     let mut config = strike_exposure_config::new();
-    config.set_base(1);
+    config.st_bas(1);
     let price = bounded_range();
     // Each 0.022 * 75 = 1.65 rounds to 1, giving 2 rather than floor(3.3).
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::default_expiry_ms(),
             &price,
             DUST_QUANTITY,
@@ -270,11 +270,11 @@ fun leg_amounts_round_separately_before_summing() {
         ),
         2,
     );
-    config.set_win(RAMP_WINDOW_MS);
-    config.set_mult(DOUBLE_MULTIPLIER);
+    config.st_win(RAMP_WINDOW_MS);
+    config.st_mul(DOUBLE_MULTIPLIER);
     // Halfway through a 1x -> 2x ramp: each 0.033 * 75 floors to 2.
     assert_eq!(
-        config.trading_fee(
+        config.tr_fee(
             test_constants::now_ms() + HALF_WINDOW_MS,
             &price,
             DUST_QUANTITY,
@@ -302,9 +302,9 @@ fun bernoulli_range_fee_equals_two_standalone_boundary_fees() {
     let quantity = test_constants::usdc_unit();
     let lower_leg = pricer.range_price(lower, strike(constants::pos_inf!()));
     let upper_leg = pricer.range_price(strike(constants::neg_inf!()), higher);
-    let lower_fee = config.trading_fee(expiry, &lower_leg, quantity, now);
-    let upper_fee = config.trading_fee(expiry, &upper_leg, quantity, now);
-    let range_fee = config.trading_fee(expiry, &price, quantity, now);
+    let lower_fee = config.tr_fee(expiry, &lower_leg, quantity, now);
+    let upper_fee = config.tr_fee(expiry, &upper_leg, quantity, now);
+    let range_fee = config.tr_fee(expiry, &price, quantity, now);
     assert_eq!(range_fee, lower_fee + upper_fee);
     assert_eq!(range_fee, FINITE_RANGE_FEE);
     assert!(range_fee > 2 * COMBINED_PROBABILITY_FEE);
@@ -340,7 +340,7 @@ fun upper_tail_invalidates_an_otherwise_admissible_range() {
 #[test, expected_failure(abort_code = strike_exposure_config::EEntryProbabilityOutOfBounds)]
 fun admissible_legs_do_not_rescue_a_too_narrow_range() {
     let mut config = strike_exposure_config::new();
-    config.set_minp(NARROW_MIN_PROBABILITY);
+    config.st_mnp(NARROW_MIN_PROBABILITY);
     let price = bounded_range();
     assert_admissible_probability(&config, price.lower_up().destroy_some());
     assert_admissible_probability(&config, 1_000_000_000 - price.higher_up().destroy_some());
@@ -351,7 +351,7 @@ fun admissible_legs_do_not_rescue_a_too_narrow_range() {
 #[test, expected_failure(abort_code = strike_exposure_config::EEntryProbabilityOutOfBounds)]
 fun upper_leg_eligibility_uses_below_probability_under_asymmetric_bounds() {
     let mut config = strike_exposure_config::new();
-    config.set_maxp(ASYMMETRIC_MAX_PROBABILITY);
+    config.st_mxp(ASYMMETRIC_MAX_PROBABILITY);
     let price = bounded_range();
     assert_admissible_probability(&config, price.lower_up().destroy_some());
     assert_admissible_probability(&config, price.higher_up().destroy_some());
@@ -468,7 +468,7 @@ fun a_band_narrowed_at_creation_refuses_a_range_the_template_admits() {
             strike(LOWER_TICK * test_constants::default_tick_size()),
             strike(HIGHER_TICK * test_constants::default_tick_size()),
         );
-    assert!(template.range_ok(&price));
+    assert!(template.rng_ok(&price));
     destroy(template);
     fx.mint_exact_quantity_bundle(
         &mut market,

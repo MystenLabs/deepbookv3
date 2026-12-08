@@ -1,13 +1,13 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-/// The tick-time quote variants resolve prices with: `try_rng`,
-/// `try_quote_mint_terms` and `try_close`. On valid inputs they must
+/// The tick-time quote variants resolve prices with: `tryrng`,
+/// `try_quote_mint_terms` and `try_cl`. On valid inputs they must
 /// return exactly what the aborting `quote_*` functions return; where those
 /// abort on a tick-dependent input they return `none` (with refund reason 1 for
 /// a size, 2 for anything about the range) instead.
 ///
-/// They price through `pricing::try_range`, so they need slice B's
+/// They price through `pricing::try_rg`, so they need slice B's
 /// implementation to run.
 #[test_only]
 module deepbook_predict::try_quote_terms_tests;
@@ -179,10 +179,10 @@ fun an_unpriceable_surface_returns_none_instead_of_aborting() {
     let (mut fx, oracle, exposure) = fixture::setup_zero_forward(default_config(), IMPACT_SCALE);
     let pricer = fx.load_pricer_bundle(&oracle);
 
-    assert!(exposure.try_rng(&pricer, STRIKE, pos_inf()).is_none());
+    assert!(exposure.tryrng(&pricer, STRIKE, pos_inf()).is_none());
     assert_admission_refund(&exposure, &pricer, STRIKE, pos_inf());
-    let order = order::from_ticks(STRIKE, pos_inf(), Q_A, 0);
-    assert!(exposure.try_close(&pricer, &order, Q_A).is_none());
+    let order = order::frm_tk(STRIKE, pos_inf(), Q_A, 0);
+    assert!(exposure.try_cl(&pricer, &order, Q_A).is_none());
     fixture::finish(fx, oracle, exposure);
 }
 
@@ -207,14 +207,14 @@ fun try_quote_mint_range_samples_the_book_with_inventory_impact_off() {
     let terms_a = exposure.quote_mint_terms(&pricer, 0, STRIKE, 0, Q_A, true);
     exposure.allocate_mint_order(terms_a);
 
-    let range = exposure.try_rng(&pricer, STRIKE, pos_inf()).destroy_some();
-    assert_eq!(exposure.liab_add(&range, Q_B), LIABILITY_A_B);
-    let (terms_b, reason) = exposure.try_terms(range, Q_B, Q_B);
+    let range = exposure.tryrng(&pricer, STRIKE, pos_inf()).destroy_some();
+    assert_eq!(exposure.lb_add(&range, Q_B), LIABILITY_A_B);
+    let (terms_b, reason) = exposure.try_tm(range, Q_B, Q_B);
     assert_eq!(reason, REASON_FILL);
     let terms_b = terms_b.destroy_some();
     assert_eq!(terms_b.inventory_impact_charge(), 0);
     exposure.allocate_mint_order(terms_b);
-    assert_eq!(exposure.payout_liability(), LIABILITY_A_B);
+    assert_eq!(exposure.po_lb(), LIABILITY_A_B);
     fixture::finish(fx, oracle, exposure);
 }
 
@@ -231,16 +231,16 @@ fun try_quote_live_close_matches_quote_live_close() {
 
     // Full close of the only order rebates its whole charge.
     let expected_full = exposure.quote_live_close(&pricer, &order, Q_A);
-    let full = exposure.try_close(&pricer, &order, Q_A).destroy_some();
+    let full = exposure.try_cl(&pricer, &order, Q_A).destroy_some();
     assert_eq!(full.rebate(), IMPACT_AT_Q_A);
     assert_eq!(full.rebate(), expected_full.rebate());
-    assert_eq!(full.rdm_amt(), expected_full.rdm_amt());
-    assert_eq!(full.close_prob(), expected_full.close_prob());
+    assert_eq!(full.rdmamt(), expected_full.rdmamt());
+    assert_eq!(full.cl_prb(), expected_full.cl_prb());
 
     let expected_partial = exposure.quote_live_close(&pricer, &order, Q_B);
-    let partial = exposure.try_close(&pricer, &order, Q_B).destroy_some();
+    let partial = exposure.try_cl(&pricer, &order, Q_B).destroy_some();
     assert_eq!(partial.rebate(), expected_partial.rebate());
-    assert_eq!(partial.rdm_amt(), expected_partial.rdm_amt());
+    assert_eq!(partial.rdmamt(), expected_partial.rdmamt());
 
     // The try terms drive the same mutation as the aborting ones.
     let survivor = exposure.apply_close(partial, &vec_map::empty()).destroy_some();
@@ -256,11 +256,11 @@ fun try_quote_live_close_rejects_unusable_close_sizes() {
     let lot = constants::position_lot_size!();
 
     // Zero, one lot more than the order holds, and not a whole lot.
-    assert!(exposure.try_close(&pricer, &order, 0).is_none());
-    assert!(exposure.try_close(&pricer, &order, Q_A + lot).is_none());
-    assert!(exposure.try_close(&pricer, &order, Q_B + 1).is_none());
+    assert!(exposure.try_cl(&pricer, &order, 0).is_none());
+    assert!(exposure.try_cl(&pricer, &order, Q_A + lot).is_none());
+    assert!(exposure.try_cl(&pricer, &order, Q_B + 1).is_none());
     // The whole order is still closable.
-    assert!(exposure.try_close(&pricer, &order, Q_A).is_some());
+    assert!(exposure.try_cl(&pricer, &order, Q_A).is_some());
     fixture::finish(fx, oracle, exposure);
 }
 
@@ -272,7 +272,7 @@ fun assert_admission_refund(
     lower_tick: u64,
     higher_tick: u64,
 ) {
-    assert!(exposure.try_rng(pricer, lower_tick, higher_tick).is_none());
+    assert!(exposure.tryrng(pricer, lower_tick, higher_tick).is_none());
     let (terms, reason) = exposure.try_quote_mint_terms(
         pricer,
         lower_tick,

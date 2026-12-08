@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// Tick-time pricing for delayed execution: `pricing::pricer_at`, the non-aborting
-/// `try_up_price` / `try_range`, and the committed-spot bound `safe_spot`.
+/// `try_up_price` / `try_rg`, and the committed-spot bound `sf_spt`.
 ///
 /// `pricer_at` must rebuild exactly the Pricer the live load builds from the same
 /// inputs, re-anchor the snapshot basis on the committed spot, roll the SVI down to the
@@ -105,7 +105,7 @@ const DOUBLE_FORWARD_STRIKE: u64 = 200_000_000_000;
 const STRIKE_BELOW: u64 = 101_000_000_000;
 const STRIKE_ABOVE: u64 = 104_000_000_000;
 
-// === safe_spot (hand-derived) ===
+// === sf_spt (hand-derived) ===
 
 /// `u64::MAX / 100`, Predict's pricing-safe spot ceiling.
 const MAX_PRICING_SPOT: u64 = 184_467_440_737_095_516;
@@ -240,11 +240,11 @@ fun pricer_at_reports_the_generation_and_snapshot_timestamps() {
         TICK_MS,
     );
 
-    assert_eq!(pricer.expiry_market_id(), fx.expiry_id());
-    assert_eq!(pricer.pyth_ts(), GENERATION_MS);
-    assert_eq!(pricer.bs_spot_ts(), test_constants::live_source_timestamp_ms());
-    assert_eq!(pricer.bs_fwd_ts(), test_constants::live_source_timestamp_ms());
-    assert_eq!(pricer.bs_svi_ts(), tick_ref::svi_source_timestamp_ms());
+    assert_eq!(pricer.em_id(), fx.expiry_id());
+    assert_eq!(pricer.py_ts(), GENERATION_MS);
+    assert_eq!(pricer.bs_sts(), test_constants::live_source_timestamp_ms());
+    assert_eq!(pricer.bs_fts(), test_constants::live_source_timestamp_ms());
+    assert_eq!(pricer.bs_vts(), tick_ref::svi_source_timestamp_ms());
 
     oracle_fixture::return_oracle_bundle(oracle);
     fx.finish();
@@ -349,7 +349,7 @@ fun try_reads_match_the_aborting_reads_where_those_price() {
         vector[strike(constants::neg_inf!()), strike(constants::pos_inf!())],
     ];
     ranges.do_ref!(|r| {
-        assert_eq!(pricer.try_range(r[0], r[1]), option::some(pricer.range_price(r[0], r[1])));
+        assert_eq!(pricer.try_rg(r[0], r[1]), option::some(pricer.range_price(r[0], r[1])));
     });
 
     oracle_fixture::return_oracle_bundle(oracle);
@@ -370,9 +370,9 @@ fun try_reads_are_none_on_a_zero_forward() {
     assert!(pricer.try_up_price(finite).is_none());
     assert_eq!(pricer.try_up_price(neg_inf), option::some(float!()));
     assert_eq!(pricer.try_up_price(pos_inf), option::some(0));
-    assert!(pricer.try_range(finite, pos_inf).is_none());
-    assert!(pricer.try_range(neg_inf, finite).is_none());
-    let whole_line = pricer.try_range(neg_inf, pos_inf);
+    assert!(pricer.try_rg(finite, pos_inf).is_none());
+    assert!(pricer.try_rg(neg_inf, finite).is_none());
+    let whole_line = pricer.try_rg(neg_inf, pos_inf);
     assert_eq!(whole_line.destroy_some().probability(), float!());
 
     oracle_fixture::return_oracle_bundle(oracle);
@@ -390,9 +390,9 @@ fun try_reads_are_none_where_the_variance_rounds_to_zero() {
     let double_forward = strike(DOUBLE_FORWARD_STRIKE);
 
     assert!(pricer.try_up_price(at_forward).is_none());
-    assert!(pricer.try_range(at_forward, strike(constants::pos_inf!())).is_none());
-    assert!(pricer.try_range(strike(constants::neg_inf!()), at_forward).is_none());
-    assert!(pricer.try_range(at_forward, double_forward).is_none());
+    assert!(pricer.try_rg(at_forward, strike(constants::pos_inf!())).is_none());
+    assert!(pricer.try_rg(strike(constants::neg_inf!()), at_forward).is_none());
+    assert!(pricer.try_rg(at_forward, double_forward).is_none());
     assert_eq!(pricer.try_up_price(double_forward), option::some(pricer.up_price(double_forward)));
 
     oracle_fixture::return_oracle_bundle(oracle);
@@ -405,8 +405,8 @@ fun try_range_price_is_none_on_an_empty_range() {
     let (mut fx, oracle) = setup_tick_reference();
     let pricer = fx.load_pricer_bundle(&oracle);
 
-    assert!(pricer.try_range(strike(STRIKE_BELOW), strike(STRIKE_BELOW)).is_none());
-    assert!(pricer.try_range(strike(STRIKE_ABOVE), strike(STRIKE_BELOW)).is_none());
+    assert!(pricer.try_rg(strike(STRIKE_BELOW), strike(STRIKE_BELOW)).is_none());
+    assert!(pricer.try_rg(strike(STRIKE_ABOVE), strike(STRIKE_BELOW)).is_none());
 
     oracle_fixture::return_oracle_bundle(oracle);
     fx.finish();
@@ -430,15 +430,15 @@ fun range_price_where_the_variance_rounds_to_zero_aborts_from_the_higher_boundar
     abort EUnexpectedSuccess
 }
 
-// === safe_spot ===
+// === sf_spt ===
 
 /// A committed spot must be positive and at most the inclusive ceiling.
 #[test]
 fun safe_spot_is_positive_and_capped_at_the_pricing_safe_ceiling() {
-    assert!(pricing::safe_spot(1));
-    assert!(pricing::safe_spot(MAX_PRICING_SPOT));
-    assert!(!pricing::safe_spot(ZERO_SPOT));
-    assert!(!pricing::safe_spot(MAX_PRICING_SPOT + 1));
+    assert!(pricing::sf_spt(1));
+    assert!(pricing::sf_spt(MAX_PRICING_SPOT));
+    assert!(!pricing::sf_spt(ZERO_SPOT));
+    assert!(!pricing::sf_spt(MAX_PRICING_SPOT + 1));
 }
 
 // === Helpers ===

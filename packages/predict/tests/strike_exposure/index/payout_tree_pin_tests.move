@@ -1,10 +1,10 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-/// Delayed-execution paths of the payout tree: `ens_node` creates a waiting
-/// order's zero leaves at enqueue, `ins_old` fills over them at
+/// Delayed-execution paths of the payout tree: `ens_nd` creates a waiting
+/// order's zero leaves at enqueue, `insold` fills over them at
 /// resolve without ever creating a node, and pins keep those nodes alive through
-/// every deletion path (`remove_range`, `snap_done`, `prune_n`).
+/// every deletion path (`remove_range`, `snap_done`, `prn_n`).
 ///
 /// Expected payouts are hand-derived from the `(lower, higher]` payoff: a
 /// settlement at `t * TICK_SIZE` pays every range whose lower tick is below `t`
@@ -52,20 +52,20 @@ const RANGE_B_HIGHER: u64 = 104;
 const RANGE_C_LOWER: u64 = 98;
 const RANGE_C_HIGHER: u64 = 106;
 
-// === ens_node ===
+// === ens_nd ===
 
 #[test]
 fun ensure_node_inserts_one_zero_leaf_and_is_idempotent() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
 
-    assert!(tree.ens_node(LOWER));
+    assert!(tree.ens_nd(LOWER));
     assert_eq!(tree.node_count(), 1);
     // A zero leaf carries no payout anywhere.
     assert_reserve_terms(&tree, 0, 0);
-    assert_eq!(tree.liab_at(settle_at(MIDDLE), TICK_SIZE), 0);
+    assert_eq!(tree.lb_at(settle_at(MIDDLE), TICK_SIZE), 0);
 
-    assert!(!tree.ens_node(LOWER));
+    assert!(!tree.ens_nd(LOWER));
     assert_eq!(tree.node_count(), 1);
     assert_eq!(tree.assert_tree_invariant_for_testing(), 1);
     destroy(tree);
@@ -76,8 +76,8 @@ fun ensure_node_skips_the_open_sentinels() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
 
-    assert!(!tree.ens_node(0));
-    assert!(!tree.ens_node(constants::pos_inf_tick!()));
+    assert!(!tree.ens_nd(0));
+    assert!(!tree.ens_nd(constants::pos_inf_tick!()));
     assert_eq!(tree.node_count(), 0);
     assert_eq!(tree.assert_tree_invariant_for_testing(), 0);
     destroy(tree);
@@ -89,11 +89,11 @@ fun ensure_node_on_a_live_boundary_changes_nothing() {
     let mut tree = strike_payout_tree::new(ctx);
     tree.insert_range(LOWER, HIGHER, Q);
 
-    assert!(!tree.ens_node(LOWER));
-    assert!(!tree.ens_node(HIGHER));
+    assert!(!tree.ens_nd(LOWER));
+    assert!(!tree.ens_nd(HIGHER));
     assert_eq!(tree.node_count(), 2);
     assert_reserve_terms(&tree, Q, Q);
-    assert_eq!(tree.liab_at(settle_at(MIDDLE), TICK_SIZE), Q);
+    assert_eq!(tree.lb_at(settle_at(MIDDLE), TICK_SIZE), Q);
     tree.assert_tree_invariant_for_testing();
     destroy(tree);
 }
@@ -105,7 +105,7 @@ fun ensure_node_one_slot_below_the_cap_fills_it() {
     tree.insert_range(LOWER, constants::pos_inf_tick!(), Q);
     tree.set_node_count_for_testing(constants::max_payout_tree_nodes!() - 1);
 
-    assert!(tree.ens_node(HIGHER));
+    assert!(tree.ens_nd(HIGHER));
     assert_eq!(tree.node_count(), constants::max_payout_tree_nodes!());
     destroy(tree);
 }
@@ -117,7 +117,7 @@ fun ensure_node_at_the_cap_aborts() {
     tree.insert_range(LOWER, constants::pos_inf_tick!(), Q);
     tree.set_node_count_for_testing(constants::max_payout_tree_nodes!());
 
-    tree.ens_node(HIGHER);
+    tree.ens_nd(HIGHER);
     abort 999
 }
 
@@ -129,7 +129,7 @@ fun ensure_node_at_the_cap_on_an_existing_node_succeeds() {
     tree.insert_range(LOWER, constants::pos_inf_tick!(), Q);
     tree.set_node_count_for_testing(constants::max_payout_tree_nodes!());
 
-    assert!(!tree.ens_node(LOWER));
+    assert!(!tree.ens_nd(LOWER));
     assert_eq!(tree.node_count(), constants::max_payout_tree_nodes!());
     destroy(tree);
 }
@@ -140,7 +140,7 @@ fun ensure_node_keeps_the_tree_balanced() {
     let mut tree = strike_payout_tree::new(ctx);
     let mut tick = 1;
     while (tick <= BALANCE_NODES) {
-        assert!(tree.ens_node(tick));
+        assert!(tree.ens_nd(tick));
         tree.assert_tree_invariant_for_testing();
         tick = tick + 1;
     };
@@ -150,7 +150,7 @@ fun ensure_node_keeps_the_tree_balanced() {
     destroy(tree);
 }
 
-// === has_nodes ===
+// === has_ns ===
 
 #[test]
 fun has_nodes_requires_both_finite_boundaries() {
@@ -159,19 +159,19 @@ fun has_nodes_requires_both_finite_boundaries() {
     let pos_inf = constants::pos_inf_tick!();
 
     // The sentinels never need a node.
-    assert!(tree.has_nodes(0, pos_inf));
-    assert!(!tree.has_nodes(LOWER, pos_inf));
-    assert!(!tree.has_nodes(0, HIGHER));
-    assert!(!tree.has_nodes(LOWER, HIGHER));
+    assert!(tree.has_ns(0, pos_inf));
+    assert!(!tree.has_ns(LOWER, pos_inf));
+    assert!(!tree.has_ns(0, HIGHER));
+    assert!(!tree.has_ns(LOWER, HIGHER));
 
-    tree.ens_node(LOWER);
-    assert!(tree.has_nodes(LOWER, pos_inf));
-    assert!(!tree.has_nodes(LOWER, HIGHER));
-    assert!(!tree.has_nodes(0, HIGHER));
+    tree.ens_nd(LOWER);
+    assert!(tree.has_ns(LOWER, pos_inf));
+    assert!(!tree.has_ns(LOWER, HIGHER));
+    assert!(!tree.has_ns(0, HIGHER));
 
-    tree.ens_node(HIGHER);
-    assert!(tree.has_nodes(LOWER, HIGHER));
-    assert!(tree.has_nodes(0, HIGHER));
+    tree.ens_nd(HIGHER);
+    assert!(tree.has_ns(LOWER, HIGHER));
+    assert!(tree.has_ns(0, HIGHER));
     destroy(tree);
 }
 
@@ -181,18 +181,18 @@ fun has_nodes_requires_both_finite_boundaries() {
 fun insert_range_existing_fills_zero_leaves_without_adding_nodes() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
-    tree.ens_node(HIGHER);
+    tree.ens_nd(LOWER);
+    tree.ens_nd(HIGHER);
 
-    tree.ins_old(LOWER, HIGHER, Q);
+    tree.insold(LOWER, HIGHER, Q);
 
     assert_eq!(tree.node_count(), 2);
     assert_reserve_terms(&tree, Q, Q);
     // (10, 20] pays Q at 15 and at exactly 20; nothing at 10 or above 20.
-    assert_eq!(tree.liab_at(settle_at(LOWER), TICK_SIZE), 0);
-    assert_eq!(tree.liab_at(settle_at(MIDDLE), TICK_SIZE), Q);
-    assert_eq!(tree.liab_at(settle_at(HIGHER), TICK_SIZE), Q);
-    assert_eq!(tree.liab_at(settle_at(ABOVE_ALL), TICK_SIZE), 0);
+    assert_eq!(tree.lb_at(settle_at(LOWER), TICK_SIZE), 0);
+    assert_eq!(tree.lb_at(settle_at(MIDDLE), TICK_SIZE), Q);
+    assert_eq!(tree.lb_at(settle_at(HIGHER), TICK_SIZE), Q);
+    assert_eq!(tree.lb_at(settle_at(ABOVE_ALL), TICK_SIZE), 0);
     tree.assert_tree_invariant_for_testing();
     destroy(tree);
 }
@@ -201,14 +201,14 @@ fun insert_range_existing_fills_zero_leaves_without_adding_nodes() {
 fun insert_range_existing_with_an_open_lower_credits_the_base() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(HIGHER);
+    tree.ens_nd(HIGHER);
 
-    tree.ins_old(0, HIGHER, Q);
+    tree.insold(0, HIGHER, Q);
 
     assert_eq!(tree.node_count(), 1);
     assert_reserve_terms(&tree, Q, Q);
-    assert_eq!(tree.liab_at(settle_at(LOWER), TICK_SIZE), Q);
-    assert_eq!(tree.liab_at(settle_at(ABOVE_ALL), TICK_SIZE), 0);
+    assert_eq!(tree.lb_at(settle_at(LOWER), TICK_SIZE), Q);
+    assert_eq!(tree.lb_at(settle_at(ABOVE_ALL), TICK_SIZE), 0);
     tree.assert_tree_invariant_for_testing();
     destroy(tree);
 }
@@ -217,14 +217,14 @@ fun insert_range_existing_with_an_open_lower_credits_the_base() {
 fun insert_range_existing_with_an_open_higher_touches_one_node() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
+    tree.ens_nd(LOWER);
 
-    tree.ins_old(LOWER, constants::pos_inf_tick!(), Q);
+    tree.insold(LOWER, constants::pos_inf_tick!(), Q);
 
     assert_eq!(tree.node_count(), 1);
     assert_reserve_terms(&tree, Q, Q);
-    assert_eq!(tree.liab_at(settle_at(LOWER), TICK_SIZE), 0);
-    assert_eq!(tree.liab_at(settle_at(ABOVE_ALL), TICK_SIZE), Q);
+    assert_eq!(tree.lb_at(settle_at(LOWER), TICK_SIZE), 0);
+    assert_eq!(tree.lb_at(settle_at(ABOVE_ALL), TICK_SIZE), Q);
     tree.assert_tree_invariant_for_testing();
     destroy(tree);
 }
@@ -234,16 +234,16 @@ fun insert_range_existing_stacks_onto_a_live_boundary() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
     tree.insert_range(LOWER, HIGHER, Q);
-    tree.ens_node(OTHER);
+    tree.ens_nd(OTHER);
 
     // HIGHER is already the live end of (10, 20]; it also becomes the start of (20, 30].
-    tree.ins_old(HIGHER, OTHER, Q2);
+    tree.insold(HIGHER, OTHER, Q2);
 
     assert_eq!(tree.node_count(), 3);
     // Disjoint ranges: the point max is the larger order, the total is both.
     assert_reserve_terms(&tree, Q, Q + Q2);
-    assert_eq!(tree.liab_at(settle_at(MIDDLE), TICK_SIZE), Q);
-    assert_eq!(tree.liab_at(settle_at(OTHER), TICK_SIZE), Q2);
+    assert_eq!(tree.lb_at(settle_at(MIDDLE), TICK_SIZE), Q);
+    assert_eq!(tree.lb_at(settle_at(OTHER), TICK_SIZE), Q2);
     tree.assert_tree_invariant_for_testing();
     destroy(tree);
 }
@@ -252,10 +252,10 @@ fun insert_range_existing_stacks_onto_a_live_boundary() {
 fun insert_range_existing_with_zero_quantity_changes_nothing() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
-    tree.ens_node(HIGHER);
+    tree.ens_nd(LOWER);
+    tree.ens_nd(HIGHER);
 
-    tree.ins_old(LOWER, HIGHER, 0);
+    tree.insold(LOWER, HIGHER, 0);
 
     assert_eq!(tree.node_count(), 2);
     assert_reserve_terms(&tree, 0, 0);
@@ -266,9 +266,9 @@ fun insert_range_existing_with_zero_quantity_changes_nothing() {
 fun insert_range_existing_with_a_missing_higher_boundary_aborts() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
+    tree.ens_nd(LOWER);
 
-    tree.ins_old(LOWER, HIGHER, Q);
+    tree.insold(LOWER, HIGHER, Q);
     abort 999
 }
 
@@ -277,7 +277,7 @@ fun insert_range_existing_on_an_empty_tree_aborts() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
 
-    tree.ins_old(LOWER, constants::pos_inf_tick!(), Q);
+    tree.insold(LOWER, constants::pos_inf_tick!(), Q);
     abort 999
 }
 
@@ -287,9 +287,9 @@ fun insert_range_existing_over_the_whole_line_aborts() {
     // whole line and the descent finds no node at `pos_inf_tick`.
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
+    tree.ens_nd(LOWER);
 
-    tree.ins_old(0, constants::pos_inf_tick!(), Q);
+    tree.insold(0, constants::pos_inf_tick!(), Q);
     abort 999
 }
 
@@ -305,15 +305,15 @@ fun a_pinned_boundary_survives_the_close_that_empties_it() {
 
     // LOWER stays as a zero leaf for the waiting order; unpinned HIGHER is pruned.
     assert_eq!(tree.node_count(), 1);
-    assert!(tree.has_nodes(LOWER, constants::pos_inf_tick!()));
-    assert!(!tree.has_nodes(HIGHER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(LOWER, constants::pos_inf_tick!()));
+    assert!(!tree.has_ns(HIGHER, constants::pos_inf_tick!()));
     assert_reserve_terms(&tree, 0, 0);
     tree.assert_tree_invariant_for_testing();
 
     // The waiting order then fills over the kept node.
-    tree.ins_old(LOWER, constants::pos_inf_tick!(), Q2);
+    tree.insold(LOWER, constants::pos_inf_tick!(), Q2);
     assert_eq!(tree.node_count(), 1);
-    assert_eq!(tree.liab_at(settle_at(ABOVE_ALL), TICK_SIZE), Q2);
+    assert_eq!(tree.lb_at(settle_at(ABOVE_ALL), TICK_SIZE), Q2);
     destroy(tree);
 }
 
@@ -326,7 +326,7 @@ fun pinning_both_boundaries_keeps_both_after_a_full_close() {
     tree.remove_range(LOWER, HIGHER, Q, &pins(vector[LOWER, HIGHER]));
 
     assert_eq!(tree.node_count(), 2);
-    assert!(tree.has_nodes(LOWER, HIGHER));
+    assert!(tree.has_ns(LOWER, HIGHER));
     assert_reserve_terms(&tree, 0, 0);
     tree.assert_tree_invariant_for_testing();
     destroy(tree);
@@ -338,15 +338,15 @@ fun pinning_both_boundaries_keeps_both_after_a_full_close() {
 fun a_pinned_zero_leaf_survives_release_snapshot() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
-    tree.ens_node(HIGHER);
+    tree.ens_nd(LOWER);
+    tree.ens_nd(HIGHER);
 
     tree.snap_on(1);
     tree.snap_done(&pins(vector[LOWER]));
 
     // Release collects every live-zero node except the pinned one.
     assert_eq!(tree.node_count(), 1);
-    assert!(tree.has_nodes(LOWER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(LOWER, constants::pos_inf_tick!()));
     tree.assert_tree_invariant_for_testing();
 
     // Once the order finishes and unpins, the next release collects it.
@@ -377,7 +377,7 @@ fun a_pinned_husk_survives_release_while_unpinned_husks_go() {
 
     tree.snap_done(&pinned);
     assert_eq!(tree.node_count(), 1);
-    assert!(tree.has_nodes(RANGE_A_LOWER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(RANGE_A_LOWER, constants::pos_inf_tick!()));
     assert_eq!(tree.walk_linear(&pricer, tick_size()), 0);
     tree.assert_tree_invariant_for_testing();
 
@@ -392,12 +392,12 @@ fun a_pinned_husk_survives_release_while_unpinned_husks_go() {
 fun prune_skips_missing_ticks_and_sentinels() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
+    tree.ens_nd(LOWER);
     let none = vec_map::empty();
 
-    assert!(!tree.prune_n(HIGHER, &none));
-    assert!(!tree.prune_n(0, &none));
-    assert!(!tree.prune_n(constants::pos_inf_tick!(), &none));
+    assert!(!tree.prn_n(HIGHER, &none));
+    assert!(!tree.prn_n(0, &none));
+    assert!(!tree.prn_n(constants::pos_inf_tick!(), &none));
     assert_eq!(tree.node_count(), 1);
     destroy(tree);
 }
@@ -406,12 +406,12 @@ fun prune_skips_missing_ticks_and_sentinels() {
 fun prune_removes_an_empty_unpinned_node() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
+    tree.ens_nd(LOWER);
 
-    assert!(tree.prune_n(LOWER, &pins(vector[HIGHER])));
+    assert!(tree.prn_n(LOWER, &pins(vector[HIGHER])));
 
     assert_eq!(tree.node_count(), 0);
-    assert!(!tree.has_nodes(LOWER, constants::pos_inf_tick!()));
+    assert!(!tree.has_ns(LOWER, constants::pos_inf_tick!()));
     assert_eq!(tree.assert_tree_invariant_for_testing(), 0);
     destroy(tree);
 }
@@ -420,12 +420,12 @@ fun prune_removes_an_empty_unpinned_node() {
 fun prune_keeps_a_pinned_empty_node() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
+    tree.ens_nd(LOWER);
 
-    assert!(!tree.prune_n(LOWER, &pins(vector[LOWER])));
+    assert!(!tree.prn_n(LOWER, &pins(vector[LOWER])));
 
     assert_eq!(tree.node_count(), 1);
-    assert!(tree.has_nodes(LOWER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(LOWER, constants::pos_inf_tick!()));
     destroy(tree);
 }
 
@@ -436,8 +436,8 @@ fun prune_keeps_a_node_that_holds_quantity() {
     tree.insert_range(LOWER, HIGHER, Q);
     let none = vec_map::empty();
 
-    assert!(!tree.prune_n(LOWER, &none));
-    assert!(!tree.prune_n(HIGHER, &none));
+    assert!(!tree.prn_n(LOWER, &none));
+    assert!(!tree.prn_n(HIGHER, &none));
 
     assert_eq!(tree.node_count(), 2);
     assert_reserve_terms(&tree, Q, Q);
@@ -450,9 +450,9 @@ fun prune_removes_a_zero_leaf_created_under_the_active_snapshot() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
     tree.snap_on(1);
-    tree.ens_node(LOWER);
+    tree.ens_nd(LOWER);
 
-    assert!(tree.prune_n(LOWER, &vec_map::empty()));
+    assert!(tree.prn_n(LOWER, &vec_map::empty()));
     assert_eq!(tree.node_count(), 0);
     destroy(tree);
 }
@@ -462,10 +462,10 @@ fun prune_removes_an_empty_node_untouched_by_the_active_generation() {
     // Its live terms are its snapshot terms, both zero, so neither walk prices it.
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
-    tree.ens_node(LOWER);
+    tree.ens_nd(LOWER);
     tree.snap_on(1);
 
-    assert!(tree.prune_n(LOWER, &vec_map::empty()));
+    assert!(tree.prn_n(LOWER, &vec_map::empty()));
     assert_eq!(tree.node_count(), 0);
     destroy(tree);
 }
@@ -479,10 +479,10 @@ fun prune_removes_a_stale_generations_husk() {
     tree.remove_range(LOWER, HIGHER, Q, &vec_map::empty());
     assert_eq!(tree.node_count(), 2);
     // The flush aborted: generation 1 is discarded and its husks need nothing.
-    tree.snap_off();
+    tree.snp_of();
 
-    assert!(tree.prune_n(LOWER, &vec_map::empty()));
-    assert!(tree.prune_n(HIGHER, &vec_map::empty()));
+    assert!(tree.prn_n(LOWER, &vec_map::empty()));
+    assert!(tree.prn_n(HIGHER, &vec_map::empty()));
     assert_eq!(tree.node_count(), 0);
     assert_eq!(tree.assert_tree_invariant_for_testing(), 0);
     destroy(tree);
@@ -493,15 +493,15 @@ fun prune_of_a_root_with_two_children_rejoins_the_survivors() {
     let ctx = &mut tx_context::dummy();
     let mut tree = strike_payout_tree::new(ctx);
     // Ascending inserts balance to the middle tick as root.
-    tree.ens_node(LOWER);
-    tree.ens_node(HIGHER);
-    tree.ens_node(OTHER);
+    tree.ens_nd(LOWER);
+    tree.ens_nd(HIGHER);
+    tree.ens_nd(OTHER);
 
-    assert!(tree.prune_n(HIGHER, &vec_map::empty()));
+    assert!(tree.prn_n(HIGHER, &vec_map::empty()));
 
     assert_eq!(tree.node_count(), 2);
-    assert!(tree.has_nodes(LOWER, OTHER));
-    assert!(!tree.has_nodes(HIGHER, constants::pos_inf_tick!()));
+    assert!(tree.has_ns(LOWER, OTHER));
+    assert!(!tree.has_ns(HIGHER, constants::pos_inf_tick!()));
     assert_eq!(tree.assert_tree_invariant_for_testing(), 2);
     destroy(tree);
 }
@@ -519,8 +519,8 @@ fun a_husk_the_snapshot_retains_is_never_pruned() {
     tree.remove_range(RANGE_A_LOWER, RANGE_A_HIGHER, Q_A, &vec_map::empty());
 
     // Unpinned and empty, but the frozen walk still owns their shadows.
-    assert!(!tree.prune_n(RANGE_A_LOWER, &vec_map::empty()));
-    assert!(!tree.prune_n(RANGE_A_HIGHER, &vec_map::empty()));
+    assert!(!tree.prn_n(RANGE_A_LOWER, &vec_map::empty()));
+    assert!(!tree.prn_n(RANGE_A_HIGHER, &vec_map::empty()));
     assert_eq!(tree.node_count(), 2);
     assert_eq!(
         tree.walk_frozen(&pricer, tick_size(), 1),
@@ -548,15 +548,15 @@ fun insert_range_existing_under_a_snapshot_captures_before_mutating() {
 
     // A live range plus two zero leaves a waiting order pinned before the instant.
     tree.insert_range(RANGE_A_LOWER, RANGE_A_HIGHER, Q_A);
-    tree.ens_node(RANGE_C_LOWER);
-    tree.ens_node(RANGE_C_HIGHER);
+    tree.ens_nd(RANGE_C_LOWER);
+    tree.ens_nd(RANGE_C_HIGHER);
     snapshot_reference.insert_range(RANGE_A_LOWER, RANGE_A_HIGHER, Q_A);
 
     tree.snap_on(1);
     // Fills after the instant: one stacks on captured live nodes, one fills the
     // zero leaves.
-    tree.ins_old(RANGE_A_LOWER, RANGE_A_HIGHER, Q_B);
-    tree.ins_old(RANGE_C_LOWER, RANGE_C_HIGHER, Q_C);
+    tree.insold(RANGE_A_LOWER, RANGE_A_HIGHER, Q_B);
+    tree.insold(RANGE_C_LOWER, RANGE_C_HIGHER, Q_C);
     live_reference.insert_range(RANGE_A_LOWER, RANGE_A_HIGHER, Q_A + Q_B);
     live_reference.insert_range(RANGE_C_LOWER, RANGE_C_HIGHER, Q_C);
 
@@ -589,8 +589,8 @@ fun a_zero_leaf_created_under_the_snapshot_stays_out_of_the_frozen_walk() {
 
     tree.snap_on(1);
     // Enqueue pins a new tick during the flush; resolve fills over it.
-    assert!(tree.ens_node(RANGE_B_HIGHER));
-    tree.ins_old(RANGE_A_HIGHER, RANGE_B_HIGHER, Q_B);
+    assert!(tree.ens_nd(RANGE_B_HIGHER));
+    tree.insold(RANGE_A_HIGHER, RANGE_B_HIGHER, Q_B);
     live_reference.insert_range(RANGE_A_LOWER, RANGE_A_HIGHER, Q_A);
     live_reference.insert_range(RANGE_A_HIGHER, RANGE_B_HIGHER, Q_B);
 

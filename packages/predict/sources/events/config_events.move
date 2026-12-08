@@ -203,24 +203,24 @@ public struct MarketSettled has copy, drop, store {
 
 public(package) fun se_upd(config: &StrikeExposureConfig, onchain_timestamp_ms: u64) {
     event::emit(StrikeExposureTemplateConfigUpdated {
-        backing_buffer_lambda: config.backing_buffer_lambda(),
+        backing_buffer_lambda: config.bb_lam(),
         base_fee: config.base_fee(),
         min_fee: config.min_fee(),
-        min_entry_probability: config.min_prob(),
-        max_entry_probability: config.max_prob(),
-        expiry_fee_window_ms: config.expiry_fee_window_ms(),
-        expiry_fee_max_multiplier: config.expiry_fee_max_multiplier(),
-        inventory_impact_max_rate: config.inventory_impact_max_rate(),
+        min_entry_probability: config.mn_prb(),
+        max_entry_probability: config.mx_prb(),
+        expiry_fee_window_ms: config.efw_ms(),
+        expiry_fee_max_multiplier: config.efm_ml(),
+        inventory_impact_max_rate: config.iim_rt(),
         onchain_timestamp_ms,
     });
 }
 
 public(package) fun pr_upd(config: &PricingConfig, onchain_timestamp_ms: u64) {
     event::emit(PricingConfigUpdated {
-        use_pyth_spot_for_forward: config.pyth_fwd(),
-        pyth_spot_freshness_ms: config.pyth_age(),
+        use_pyth_spot_for_forward: config.py_fwd(),
+        pyth_spot_freshness_ms: config.py_age(),
         block_scholes_price_freshness_ms: config.bs_age(),
-        block_scholes_svi_freshness_ms: config.svi_age(),
+        block_scholes_svi_freshness_ms: config.sv_age(),
         onchain_timestamp_ms,
     });
 }
@@ -239,7 +239,8 @@ public(package) fun emit_ewma_config_updated(
     });
 }
 
-public(package) fun fee_upd(
+/// emit_plp_fee_rates_updated
+public(package) fun fe_upd(
     plp_supply_fee_rate: u64,
     plp_withdraw_fee_rate: u64,
     onchain_timestamp_ms: u64,
@@ -255,7 +256,8 @@ public(package) fun nt_upd(no_trade_window_ms: u64, onchain_timestamp_ms: u64) {
     event::emit(NoTradeWindowUpdated { no_trade_window_ms, onchain_timestamp_ms });
 }
 
-public(package) fun sub_upd(fee_incentive_subsidy_rate: u64, onchain_timestamp_ms: u64) {
+/// emit_fee_incentive_subsidy_rate_updated
+public(package) fun sb_upd(fee_incentive_subsidy_rate: u64, onchain_timestamp_ms: u64) {
     event::emit(FeeIncentiveSubsidyRateUpdated {
         fee_incentive_subsidy_rate,
         onchain_timestamp_ms,
@@ -266,11 +268,13 @@ public(package) fun bc_upd(builder_fee_cap: u64, onchain_timestamp_ms: u64) {
     event::emit(BuilderFeeCapUpdated { builder_fee_cap, onchain_timestamp_ms });
 }
 
-public(package) fun bands_upd(bands: vector<u64>, onchain_timestamp_ms: u64) {
+/// emit_fee_bands_updated
+public(package) fun bd_upd(bands: vector<u64>, onchain_timestamp_ms: u64) {
     event::emit(FeeBandsUpdated { bands, onchain_timestamp_ms });
 }
 
-public(package) fun rates_upd(
+/// emit_fee_incentive_allocation_rates_updated
+public(package) fun rt_upd(
     fee_incentive_live_target_rate: u64,
     fee_incentive_lifetime_cap_rate: u64,
     onchain_timestamp_ms: u64,
@@ -282,21 +286,24 @@ public(package) fun rates_upd(
     });
 }
 
-public(package) fun paused_upd(protocol_config_id: ID, paused: bool) {
+/// emit_trading_paused_updated
+public(package) fun ps_upd(protocol_config_id: ID, paused: bool) {
     event::emit(TradingPausedUpdated {
         protocol_config_id,
         paused,
     });
 }
 
-public(package) fun frozen_upd(protocol_config_id: ID, frozen: bool) {
+/// emit_protocol_frozen_updated
+public(package) fun fz_upd(protocol_config_id: ID, frozen: bool) {
     event::emit(ProtocolFrozenUpdated {
         protocol_config_id,
         frozen,
     });
 }
 
-public(package) fun flow_upd(order_flow: TypeName, enabled: bool, onchain_timestamp_ms: u64) {
+/// emit_order_flow_updated
+public(package) fun fl_upd(order_flow: TypeName, enabled: bool, onchain_timestamp_ms: u64) {
     event::emit(OrderFlowUpdated { order_flow, enabled, onchain_timestamp_ms });
 }
 
@@ -304,7 +311,8 @@ public(package) fun op_upd(operator: address, added: bool, onchain_timestamp_ms:
     event::emit(FlushOperatorUpdated { operator, added, onchain_timestamp_ms });
 }
 
-public(package) fun mkt_new(
+/// emit_market_created
+public(package) fun mk_new(
     expiry_market_id: ID,
     pool_vault_id: ID,
     propbook_underlying_id: u32,
@@ -326,18 +334,19 @@ public(package) fun mkt_new(
         admission_tick_size,
         max_expiry_allocation,
         initial_expiry_cash,
-        backing_buffer_lambda: strike_exposure_config.backing_buffer_lambda(),
+        backing_buffer_lambda: strike_exposure_config.bb_lam(),
         base_fee: strike_exposure_config.base_fee(),
         min_fee: strike_exposure_config.min_fee(),
         min_entry_probability,
         max_entry_probability,
-        expiry_fee_window_ms: strike_exposure_config.expiry_fee_window_ms(),
-        expiry_fee_max_multiplier: strike_exposure_config.expiry_fee_max_multiplier(),
-        inventory_impact_max_rate: strike_exposure_config.inventory_impact_max_rate(),
+        expiry_fee_window_ms: strike_exposure_config.efw_ms(),
+        expiry_fee_max_multiplier: strike_exposure_config.efm_ml(),
+        inventory_impact_max_rate: strike_exposure_config.iim_rt(),
     });
 }
 
-public(package) fun cad_upd(
+/// emit_cadence_config_updated
+public(package) fun cd_upd(
     registry_id: ID,
     propbook_underlying_id: u32,
     cadence_id: u8,
@@ -359,18 +368,21 @@ public(package) fun cad_upd(
     });
 }
 
-public(package) fun cad_add(registry_id: ID, cadence_id: u8, period_ms: u64) {
+/// emit_cadence_added
+public(package) fun cd_add(registry_id: ID, cadence_id: u8, period_ms: u64) {
     event::emit(CadenceAdded { registry_id, cadence_id, period_ms });
 }
 
-public(package) fun mkt_paused(expiry_market_id: ID, paused: bool) {
+/// emit_expiry_market_mint_paused_updated
+public(package) fun mk_ps(expiry_market_id: ID, paused: bool) {
     event::emit(ExpiryMarketMintPausedUpdated {
         expiry_market_id,
         paused,
     });
 }
 
-public(package) fun ref_set(
+/// emit_reference_tick_set
+public(package) fun rf_set(
     expiry_market_id: ID,
     propbook_underlying_id: u32,
     source_timestamp_ms: u64,
@@ -388,7 +400,8 @@ public(package) fun ref_set(
     });
 }
 
-public(package) fun mkt_stl(
+/// emit_market_settled
+public(package) fun mk_stl(
     expiry_market_id: ID,
     propbook_underlying_id: u32,
     expiry: u64,

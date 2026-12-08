@@ -61,7 +61,7 @@ public struct Registry has key {
 
 /// Dynamic-field key of the registry's cadence table: a `vector<u64>` of cadence
 /// periods in milliseconds, indexed by cadence ID. Absent until the first
-/// `add_cadence`, when it is created from `market_manager::base_per`.
+/// `add_cadence`, when it is created from `market_manager::bs_per`.
 public struct CadencePeriodsKey() has copy, drop, store;
 
 // === Public Functions ===
@@ -77,7 +77,7 @@ public fun expiry_market_id(
     propbook_underlying_id: u32,
     expiry: u64,
 ): Option<ID> {
-    registry.market_manager.expiry_market_id(propbook_underlying_id, expiry)
+    registry.market_manager.em_id(propbook_underlying_id, expiry)
 }
 
 /// Return deployment policy for SDK and devInspect market discovery.
@@ -86,9 +86,7 @@ public fun cadence_config(
     propbook_underlying_id: u32,
     cadence_id: u8,
 ): CadenceConfig {
-    registry
-        .market_manager
-        .cadence_config(&registry.cad_periods(), propbook_underlying_id, cadence_id)
+    registry.market_manager.cd_cf(&registry.cd_prs(), propbook_underlying_id, cadence_id)
 }
 
 /// Return one underlying's complete deployment policy as a single coherent
@@ -101,7 +99,7 @@ public fun cadence_configs(
     registry: &Registry,
     propbook_underlying_id: u32,
 ): vector<CadenceConfig> {
-    registry.market_manager.cadence_configs(&registry.cad_periods(), propbook_underlying_id)
+    registry.market_manager.cd_cfs(&registry.cd_prs(), propbook_underlying_id)
 }
 
 /// Return every cadence's period in milliseconds, indexed by cadence ID, for
@@ -109,7 +107,7 @@ public fun cadence_configs(
 /// The table starts with the six built-in cadences and grows through `add_cadence`;
 /// read it in the same transaction as `cadence_configs` for a consistent pair.
 public fun cadence_periods(registry: &Registry): vector<u64> {
-    registry.cad_periods()
+    registry.cd_prs()
 }
 
 // === PauseCap Lifecycle (admin) ===
@@ -193,8 +191,8 @@ public fun generate_pool_valuation_proof(
     registry: &Registry,
     pool_valuation_cap: &PoolValuationCap,
 ): PoolValuationProof {
-    registry.chk_pv_cap(pool_valuation_cap);
-    plp::new_proof()
+    registry.ck_pvc(pool_valuation_cap);
+    plp::nw_prf()
 }
 
 // === Emergency Pause (PauseCap) ===
@@ -205,8 +203,8 @@ public fun pause_trading_pause_cap(
     registry: &Registry,
     pause_cap: &PauseCap,
 ) {
-    registry.chk_pausecap(pause_cap);
-    config.pause_all();
+    registry.ck_pc(pause_cap);
+    config.ps_all();
 }
 
 /// Force the protocol-wide emergency freeze via a valid `PauseCap`. One-way;
@@ -216,8 +214,8 @@ public fun freeze_protocol_pause_cap(
     registry: &Registry,
     pause_cap: &PauseCap,
 ) {
-    registry.chk_pausecap(pause_cap);
-    config.freeze_all();
+    registry.ck_pc(pause_cap);
+    config.fz_all();
 }
 
 /// Force `mint_paused = true` on a single expiry market via a valid `PauseCap`.
@@ -227,8 +225,8 @@ public fun pause_expiry_market_mint_pause_cap(
     registry: &Registry,
     pause_cap: &PauseCap,
 ) {
-    registry.chk_pausecap(pause_cap);
-    market.pause_mint();
+    registry.ck_pc(pause_cap);
+    market.ps_mnt();
 }
 
 /// Record admin approval of one Propbook underlying. Source IDs and canonical
@@ -241,7 +239,7 @@ public fun register_underlying(
     propbook_underlying_id: u32,
 ) {
     config.chk_version();
-    registry.market_manager.register_underlying(propbook_underlying_id);
+    registry.market_manager.reg_un(propbook_underlying_id);
 }
 
 /// Append a cadence with period `period_ms` to the cadence table and return its ID.
@@ -258,13 +256,13 @@ public fun add_cadence(
     config.chk_version();
     let registry_id = registry.id();
     if (!registry.id.exists_(CadencePeriodsKey())) {
-        registry.id.add(CadencePeriodsKey(), market_manager::base_per());
+        registry.id.add(CadencePeriodsKey(), market_manager::bs_per());
     };
-    let cadence_id = market_manager::add_period(
+    let cadence_id = market_manager::ad_per(
         registry.id.borrow_mut(CadencePeriodsKey()),
         period_ms,
     );
-    config_events::cad_add(registry_id, cadence_id, period_ms);
+    config_events::cd_add(registry_id, cadence_id, period_ms);
     cadence_id
 }
 
@@ -285,10 +283,10 @@ public fun set_template_cadence_config(
     window_size: u64,
 ) {
     config.chk_version();
-    let periods = registry.cad_periods();
+    let periods = registry.cd_prs();
     registry
         .market_manager
-        .set_template_cadence_config(
+        .st_tcc(
             &periods,
             propbook_underlying_id,
             cadence_id,
@@ -298,7 +296,7 @@ public fun set_template_cadence_config(
             initial_expiry_cash,
             window_size,
         );
-    config_events::cad_upd(
+    config_events::cd_upd(
         registry.id(),
         propbook_underlying_id,
         cadence_id,
@@ -399,35 +397,34 @@ public fun create_and_share_expiry_market_with_band(
     ctx: &mut TxContext,
 ): ID {
     config.chk_version();
-    registry.chk_lc_cap(lifecycle_cap);
+    registry.ck_lcc(lifecycle_cap);
     config.chk_trading();
     // Deliberately NOT gated on the valuation flag: creation moves no cash
-    // (`plp::reg_exp` records targets; funding is a later rebalance), an
+    // (`plp::rg_exp` records targets; funding is a later rebalance), an
     // in-flight flush's expected set is frozen at its snapshot so the new market
     // is simply not part of it, and funding it mid-window cannot reach the mark
     // — every figure it reads was frozen at the snapshot instant, which counts
     // that cash as the idle it then was. The market joins the next flush's
     // snapshot. Gating here would gap a fast market cadence for as long as a
     // stalled flush holds the flag.
-    let mut strike_exposure_config = config.se_snap();
+    let mut strike_exposure_config = config.se_snp();
     let (min_entry_probability, max_entry_probability) = strike_exposure_config.narrow(
         min_entry_probability,
         max_entry_probability,
     );
-    let periods = registry.cad_periods();
+    let periods = registry.cd_prs();
     let deployable = registry
         .market_manager
         .next_deploy(&periods, propbook_registry, propbook_underlying_id, cadence_id, clock);
     let expiry = deployable.expiry();
     expected_expiry.do!(|expected| assert!(expiry == expected, EUnexpectedExpiry));
     let tick_size = deployable.tick_size();
-    let admission_tick_size = deployable.admission_tick_size();
+    let admission_tick_size = deployable.adm_ts();
     // `ExpiryPnl` reports this stored time as the market's cadence-period start
     // (`period_start_ms`), so changing the lookback changes that event field's meaning.
-    let reference_tick_source_timestamp_ms =
-        expiry - market_manager::cad_period(&periods, cadence_id);
-    let max_expiry_allocation = deployable.max_alloc();
-    let initial_expiry_cash = deployable.init_cash();
+    let reference_tick_source_timestamp_ms = expiry - market_manager::cd_per(&periods, cadence_id);
+    let max_expiry_allocation = deployable.mx_alc();
+    let initial_expiry_cash = deployable.in_csh();
     let pool_vault_id = pool_vault.id();
     let expiry_market_id = expiry_market::create_and_share(
         config,
@@ -440,7 +437,7 @@ public fun create_and_share_expiry_market_with_band(
         max_expiry_allocation,
         ctx,
     );
-    pool_vault.reg_exp(
+    pool_vault.rg_exp(
         expiry_market_id,
         expiry,
         max_expiry_allocation,
@@ -451,7 +448,7 @@ public fun create_and_share_expiry_market_with_band(
     registry
         .market_manager
         .note_expiry(&periods, propbook_underlying_id, cadence_id, expiry, expiry_market_id);
-    config_events::mkt_new(
+    config_events::mk_new(
         expiry_market_id,
         pool_vault_id,
         propbook_underlying_id,
@@ -460,7 +457,7 @@ public fun create_and_share_expiry_market_with_band(
         admission_tick_size,
         max_expiry_allocation,
         initial_expiry_cash,
-        config.se_tmpl(),
+        config.se_tpl(),
         min_entry_probability,
         max_entry_probability,
     );
@@ -483,14 +480,16 @@ public fun create_and_share_builder_code(
 
 /// Create and share protocol setup objects and transfer root authority to the publisher.
 fun init(ctx: &mut TxContext) {
-    let (registry, admin_cap) = new_registry(ctx);
+    let (registry, admin_cap) = nw_reg(ctx);
     let _ = protocol_config::create_and_share(ctx);
     transfer::share_object(registry);
     transfer::public_transfer(admin_cap, ctx.sender());
 }
 
+/// new_registry
+///
 /// Construct registry state and its root capability.
-fun new_registry(ctx: &mut TxContext): (Registry, AdminCap) {
+fun nw_reg(ctx: &mut TxContext): (Registry, AdminCap) {
     (
         Registry {
             id: object::new(ctx),
@@ -503,28 +502,36 @@ fun new_registry(ctx: &mut TxContext): (Registry, AdminCap) {
     )
 }
 
+/// check_pause_cap
+///
 /// Abort unless the supplied `PauseCap` was minted by admin and not revoked.
-fun chk_pausecap(registry: &Registry, pause_cap: &PauseCap) {
+fun ck_pc(registry: &Registry, pause_cap: &PauseCap) {
     assert!(registry.allowed_pause_caps.contains(&pause_cap.id()), EPauseCapNotValid);
 }
 
+/// check_lifecycle_cap
+///
 /// Abort unless the supplied `MarketLifecycleCap` was minted by admin and not
 /// revoked.
-fun chk_lc_cap(registry: &Registry, cap: &MarketLifecycleCap) {
+fun ck_lcc(registry: &Registry, cap: &MarketLifecycleCap) {
     assert!(registry.allowed_lifecycle_caps.contains(&cap.id()), ELifecycleCapNotValid);
 }
 
+/// check_pool_valuation_cap
+///
 /// Abort unless the supplied `PoolValuationCap` was minted by admin and not
 /// revoked.
-fun chk_pv_cap(registry: &Registry, cap: &PoolValuationCap) {
+fun ck_pvc(registry: &Registry, cap: &PoolValuationCap) {
     assert!(registry.allowed_pool_valuation_caps.contains(&cap.id()), EPoolValuationCapNotValid);
 }
 
+/// cadence_periods
+///
 /// The cadence table: the stored periods once `add_cadence` has run, else the
 /// built-in six.
-fun cad_periods(registry: &Registry): vector<u64> {
+fun cd_prs(registry: &Registry): vector<u64> {
     if (registry.id.exists_(CadencePeriodsKey())) *registry.id.borrow(CadencePeriodsKey())
-    else market_manager::base_per()
+    else market_manager::bs_per()
 }
 
 // === Test-Only Functions ===
@@ -532,7 +539,7 @@ fun cad_periods(registry: &Registry): vector<u64> {
 #[test_only]
 /// Initialize registry and admin cap for tests, returning the registry ID.
 public fun init_for_testing(ctx: &mut TxContext): ID {
-    let (registry, admin_cap) = new_registry(ctx);
+    let (registry, admin_cap) = nw_reg(ctx);
     let registry_id = registry.id();
     let _ = protocol_config::create_and_share(ctx);
     transfer::share_object(registry);

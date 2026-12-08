@@ -45,7 +45,8 @@ public struct StrikeExposureConfig has store {
 
 // === Public-Package Functions ===
 
-public(package) fun backing_buffer_lambda(config: &StrikeExposureConfig): u64 {
+/// backing_buffer_lambda
+public(package) fun bb_lam(config: &StrikeExposureConfig): u64 {
     config.backing_buffer_lambda
 }
 
@@ -57,29 +58,36 @@ public(package) fun min_fee(config: &StrikeExposureConfig): u64 {
     config.min_fee
 }
 
-public(package) fun min_prob(config: &StrikeExposureConfig): u64 {
+/// min_entry_probability
+public(package) fun mn_prb(config: &StrikeExposureConfig): u64 {
     config.min_entry_probability
 }
 
-public(package) fun max_prob(config: &StrikeExposureConfig): u64 {
+/// max_entry_probability
+public(package) fun mx_prb(config: &StrikeExposureConfig): u64 {
     config.max_entry_probability
 }
 
-public(package) fun expiry_fee_window_ms(config: &StrikeExposureConfig): u64 {
+/// expiry_fee_window_ms
+public(package) fun efw_ms(config: &StrikeExposureConfig): u64 {
     config.expiry_fee_window_ms
 }
 
-public(package) fun expiry_fee_max_multiplier(config: &StrikeExposureConfig): u64 {
+/// expiry_fee_max_multiplier
+public(package) fun efm_ml(config: &StrikeExposureConfig): u64 {
     config.expiry_fee_max_multiplier
 }
 
-public(package) fun inventory_impact_max_rate(config: &StrikeExposureConfig): u64 {
+/// inventory_impact_max_rate
+public(package) fun iim_rt(config: &StrikeExposureConfig): u64 {
     config.inventory_impact_max_rate
 }
 
+/// trading_fee
+///
 /// Charge each finite boundary independently, including its floor and rounding.
 /// Infinite boundaries contribute no fee; a finite tail still pays the floor.
-public(package) fun trading_fee(
+public(package) fun tr_fee(
     config: &StrikeExposureConfig,
     expiry_ms: u64,
     price: &RangePrice,
@@ -97,24 +105,28 @@ public(package) fun trading_fee(
     lower_fee + higher_fee
 }
 
+/// entry_probability_ok
+///
 /// Non-aborting policy half of `assert_mint_probability_policy`: whether
 /// `entry_probability` lies inside the inclusive entry band. The assert calls
 /// this, so the rule lives in one place.
-public(package) fun prob_ok(config: &StrikeExposureConfig, entry_probability: u64): bool {
+public(package) fun prb_ok(config: &StrikeExposureConfig, entry_probability: u64): bool {
     entry_probability >= config.min_entry_probability
         && entry_probability <= config.max_entry_probability
 }
 
+/// range_entry_probability_ok
+///
 /// Non-aborting policy half of `assert_range_mint_probability_policy`: the
 /// entry band applied to the actual lower-ABOVE and upper-BELOW legs and to
 /// their combined range. An infinite boundary has no leg to check.
-public(package) fun range_ok(config: &StrikeExposureConfig, price: &RangePrice): bool {
-    price.lower_up().map!(|p| config.prob_ok(p)).get_with_default(true)
+public(package) fun rng_ok(config: &StrikeExposureConfig, price: &RangePrice): bool {
+    price.lower_up().map!(|p| config.prb_ok(p)).get_with_default(true)
         && price
             .higher_up()
-            .map!(|p| config.prob_ok(math::float_scaling!() - p))
+            .map!(|p| config.prb_ok(math::float_scaling!() - p))
             .get_with_default(true)
-        && config.prob_ok(price.probability())
+        && config.prb_ok(price.probability())
 }
 
 /// Apply entry policy to the actual lower-ABOVE and upper-BELOW legs and to
@@ -124,7 +136,7 @@ public(package) fun assert_range_mint_probability_policy(
     config: &StrikeExposureConfig,
     price: &RangePrice,
 ) {
-    assert!(config.range_ok(price), EEntryProbabilityOutOfBounds);
+    assert!(config.rng_ok(price), EEntryProbabilityOutOfBounds);
 }
 
 /// Assert entry-probability policy without deriving quantity-dependent mint
@@ -136,7 +148,7 @@ public(package) fun assert_mint_probability_policy(
     config: &StrikeExposureConfig,
     entry_probability: u64,
 ) {
-    assert!(config.prob_ok(entry_probability), EEntryProbabilityOutOfBounds);
+    assert!(config.prb_ok(entry_probability), EEntryProbabilityOutOfBounds);
 }
 
 /// Assert entry-probability and premium policy; return the premium. The holder
@@ -181,29 +193,34 @@ public(package) fun snapshot(config: &StrikeExposureConfig): StrikeExposureConfi
     }
 }
 
-public(package) fun set_lambda(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_lambda(value);
+/// set_backing_buffer_lambda
+public(package) fun st_lam(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_lam(value);
     config.backing_buffer_lambda = value;
 }
 
-public(package) fun set_base(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_base(value);
+/// set_base_fee
+public(package) fun st_bas(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_bas(value);
     config.base_fee = value;
 }
 
-public(package) fun set_mfee(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_mfee(value);
+/// set_min_fee
+public(package) fun st_mfe(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_mfe(value);
     config.min_fee = value;
 }
 
-public(package) fun set_minp(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_minp(value);
+/// set_min_entry_probability
+public(package) fun st_mnp(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_mnp(value);
     assert!(value < config.max_entry_probability, EInvalidEntryProbabilityBound);
     config.min_entry_probability = value;
 }
 
-public(package) fun set_maxp(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_maxp(value);
+/// set_max_entry_probability
+public(package) fun st_mxp(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_mxp(value);
     assert!(value > config.min_entry_probability, EInvalidEntryProbabilityBound);
     config.max_entry_probability = value;
 }
@@ -226,18 +243,21 @@ public(package) fun narrow(
     (min, max)
 }
 
-public(package) fun set_win(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_win(value);
+/// set_expiry_fee_window_ms
+public(package) fun st_win(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_win(value);
     config.expiry_fee_window_ms = value;
 }
 
-public(package) fun set_mult(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_mult(value);
+/// set_expiry_fee_max_multiplier
+public(package) fun st_mul(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_mul(value);
     config.expiry_fee_max_multiplier = value;
 }
 
-public(package) fun set_impact(config: &mut StrikeExposureConfig, value: u64) {
-    config_constants::chk_impact(value);
+/// set_inventory_impact_max_rate
+public(package) fun st_imp(config: &mut StrikeExposureConfig, value: u64) {
+    config_constants::ck_imp(value);
     config.inventory_impact_max_rate = value;
 }
 

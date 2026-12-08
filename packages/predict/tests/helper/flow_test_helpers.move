@@ -1031,7 +1031,7 @@ public fun account_balance<T>(
 }
 
 public fun seed_market_cash(self: &mut Fixture, market: &mut ExpiryMarket, amount: u64) {
-    market.recv_cash(coin::mint_for_testing<USDC>(
+    market.recv_c(coin::mint_for_testing<USDC>(
         amount,
         self.scenario.ctx(),
     ).into_balance());
@@ -2889,7 +2889,7 @@ public fun account_parts_mut(account: &mut AccountBundle): (&mut AccountWrapper,
 
 /// Engage the valuation lock on a bundled protocol config.
 public fun begin_val(bundle: &mut MarketBundle) {
-    bundle.config.begin_val();
+    bundle.config.bg_val();
 }
 
 /// Account balance through an account bundle.

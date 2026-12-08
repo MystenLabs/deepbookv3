@@ -323,7 +323,8 @@ public struct FeeIncentivesReturned has copy, drop, store {
 
 // === Public-Package Functions ===
 
-public(package) fun cash_recv(
+/// emit_expiry_cash_received
+public(package) fun cs_rcv(
     pool_vault_id: ID,
     expiry_market_id: ID,
     settlement_price: u64,
@@ -337,7 +338,8 @@ public(package) fun cash_recv(
     });
 }
 
-public(package) fun rebalanced(
+/// emit_expiry_cash_rebalanced
+public(package) fun rebald(
     pool_vault_id: ID,
     expiry_market_id: ID,
     amount: u64,
@@ -375,7 +377,8 @@ public(package) fun profit(
     });
 }
 
-public(package) fun exp_pnl(
+/// emit_expiry_pnl
+public(package) fun ex_pnl(
     pool_vault_id: ID,
     expiry_market_id: ID,
     propbook_underlying_id: u32,
@@ -421,7 +424,8 @@ public(package) fun pnl(
     });
 }
 
-public(package) fun sup_req(
+/// emit_supply_requested
+public(package) fun sp_req(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -461,7 +465,8 @@ public(package) fun wd_req(
     });
 }
 
-public(package) fun req_cxl(
+/// emit_request_cancelled
+public(package) fun rq_cxl(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -483,7 +488,8 @@ public(package) fun req_cxl(
     });
 }
 
-public(package) fun lim_miss(
+/// emit_request_limit_missed
+public(package) fun lm_mis(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -509,7 +515,8 @@ public(package) fun lim_miss(
     });
 }
 
-public(package) fun sup_done(
+/// emit_supply_filled
+public(package) fun sp_dn(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -533,7 +540,8 @@ public(package) fun sup_done(
     });
 }
 
-public(package) fun wd_done(
+/// emit_withdraw_filled
+public(package) fun wd_dn(
     pool_vault_id: ID,
     account_id: ID,
     recipient: address,
@@ -557,7 +565,8 @@ public(package) fun wd_done(
     });
 }
 
-public(package) fun flush_done(
+/// emit_flush_executed
+public(package) fun fl_dn(
     pool_vault_id: ID,
     epoch: u64,
     pool_value: u64,
@@ -599,7 +608,8 @@ public(package) fun flush_done(
     });
 }
 
-public(package) fun flush_redo(
+/// emit_flush_restarted
+public(package) fun fl_rdo(
     pool_vault_id: ID,
     expected_market_count: u64,
     valued_market_count: u64,
@@ -611,15 +621,18 @@ public(package) fun flush_redo(
     });
 }
 
-public(package) fun cap_locked(pool_vault_id: ID, amount: u64) {
+/// emit_capital_locked
+public(package) fun cp_lck(pool_vault_id: ID, amount: u64) {
     event::emit(CapitalLocked { pool_vault_id, amount });
 }
 
-public(package) fun usdc_in(pool_vault_id: ID, contributor: address, amount: u64) {
+/// emit_usdc_added_to_plp
+public(package) fun usdcin(pool_vault_id: ID, contributor: address, amount: u64) {
     event::emit(UsdcAddedToPlp { pool_vault_id, contributor, amount });
 }
 
-public(package) fun inc_add(pool_vault_id: ID, sponsor: address, amount: u64, reserve_after: u64) {
+/// emit_fee_incentives_sponsored
+public(package) fun ic_add(pool_vault_id: ID, sponsor: address, amount: u64, reserve_after: u64) {
     event::emit(FeeIncentivesSponsored {
         pool_vault_id,
         sponsor,
@@ -628,11 +641,13 @@ public(package) fun inc_add(pool_vault_id: ID, sponsor: address, amount: u64, re
     });
 }
 
-public(package) fun incent_out(pool_vault_id: ID, amount: u64, reserve_after: u64) {
+/// emit_fee_incentives_withdrawn
+public(package) fun ic_wd(pool_vault_id: ID, amount: u64, reserve_after: u64) {
     event::emit(FeeIncentivesWithdrawn { pool_vault_id, amount, reserve_after });
 }
 
-public(package) fun cap_snap(
+/// emit_fee_incentive_lifetime_cap_snapshotted
+public(package) fun cp_snp(
     pool_vault_id: ID,
     expiry_market_id: ID,
     fee_incentive_lifetime_cap: u64,
@@ -644,7 +659,8 @@ public(package) fun cap_snap(
     });
 }
 
-public(package) fun inc_out(
+/// emit_fee_incentives_allocated
+public(package) fun ic_out(
     pool_vault_id: ID,
     expiry_market_id: ID,
     amount: u64,
@@ -662,7 +678,8 @@ public(package) fun inc_out(
     });
 }
 
-public(package) fun inc_back(
+/// emit_fee_incentives_returned
+public(package) fun ic_bck(
     pool_vault_id: ID,
     expiry_market_id: ID,
     amount: u64,

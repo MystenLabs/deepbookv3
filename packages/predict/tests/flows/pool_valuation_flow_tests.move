@@ -1326,7 +1326,7 @@ fun set_protocol_reserve_profit_share_round_trips() {
     let admin_cap = admin::new(fx.scenario_mut().ctx());
 
     config.set_protocol_reserve_profit_share(&admin_cap, 123_456_789);
-    assert_eq!(config.rsv_share(), 123_456_789);
+    assert_eq!(config.rsv_sh(), 123_456_789);
 
     destroy(admin_cap);
     return_shared(config);
