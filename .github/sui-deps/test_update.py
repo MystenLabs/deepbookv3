@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -69,6 +70,22 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
         with self.assertRaises(ValueError):
             update.decision(['unknown'])
 
+    def test_only_a_protocol_version_bump_proposes(self):
+        self.assertTrue(update.format_change({NEW: 131, OLD: 130}, NEW))
+        self.assertFalse(update.format_change({NEW: 130, OLD: 130}, NEW))
+        self.assertFalse(update.format_change({NEW: 129, OLD: 130}, NEW))
+        self.assertTrue(update.format_change({NEW: None, OLD: 130}, NEW))
+        self.assertTrue(update.format_change({NEW: 131, OLD: None}, NEW))
+
+    def test_protocol_version_parse_fails_open(self):
+        page = io.BytesIO(b"mod x;\nconst MAX_PROTOCOL_VERSION: u64 = 130;\n")
+        with patch.object(update.urllib.request, 'urlopen', return_value=page):
+            self.assertEqual(update.protocol_version(OLD), 130)
+        with patch.object(update.urllib.request, 'urlopen', side_effect=update.urllib.error.URLError('gone')):
+            self.assertIsNone(update.protocol_version(OLD))
+        with patch.object(update.urllib.request, 'urlopen', return_value=io.BytesIO(b"mod x;\n")):
+            self.assertIsNone(update.protocol_version(OLD))
+
     def test_existing_pr_dedup_and_staleness(self):
         pr = {'number': 12, 'state': 'OPEN', 'body': f'<!-- sui-deps:{NEW} -->'}
         self.assertEqual(update.pr_decision([pr], NEW), 'existing')
@@ -113,6 +130,28 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
             update.locked_revisions((workspace_root / 'Cargo.lock').read_text())
 
 class PrepareTests(unittest.TestCase):
+    def test_unchanged_protocol_version_skips_proposal(self):
+        old_dir = Path.cwd()
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                os.chdir(folder)
+                Path('Cargo.lock').write_text(f'[[package]]\nname = "sui-types"\nversion = "0.1.0"\nsource = "git+{update.SUI}?branch=testnet#{OLD}"\n')
+                def remote(*args):
+                    if args[:2] == ('git', 'ls-remote'):
+                        return NEW + '\trefs/heads/testnet'
+                    if args[:2] == ('git', 'rev-parse'):
+                        return OLD
+                    if args[:2] == ('gh', 'api'):
+                        return '{"status":"ahead"}'
+                    raise AssertionError(args)  # in particular, no gh pr list
+                with patch.object(update, 'config', return_value={'workspaces': ['.'], 'manifests': ['Cargo.toml']}), \
+                     patch.object(update, 'protocol_version', return_value=130), \
+                     patch.object(update, 'run', side_effect=remote):
+                    update.prepare('testnet')
+                self.assertFalse(Path('candidate.json').exists())
+            finally:
+                os.chdir(old_dir)
+
     def test_failed_resolution_still_produces_candidate_artifact(self):
         old_dir = Path.cwd()
         with tempfile.TemporaryDirectory() as folder:
@@ -131,6 +170,7 @@ class PrepareTests(unittest.TestCase):
                         return '[]'
                     raise AssertionError(args)
                 with patch.object(update, 'config', return_value={'workspaces':['.'], 'manifests':['Cargo.toml']}), \
+                     patch.object(update, 'protocol_version', side_effect=lambda sha: {NEW: 131, OLD: 130}[sha]), \
                      patch.object(update, 'run', side_effect=remote), \
                      patch.object(update.urllib.request, 'urlopen',
                                   side_effect=AssertionError('fetched the upstream manifest without an SDK dependency')), \

@@ -12,6 +12,8 @@ import urllib.request
 SUI = "https://github.com/MystenLabs/sui.git"
 SDK = "https://github.com/MystenLabs/sui-rust-sdk.git"
 SHA = re.compile(r"[0-9a-f]{40}")
+VERSION_FILE = "crates/sui-protocol-config/src/lib.rs"
+VERSION = re.compile(r"const MAX_PROTOCOL_VERSION: u64 = (\d+);")
 HERE = Path(__file__).resolve().parent
 
 
@@ -89,6 +91,27 @@ def decision(statuses):
     return "candidate"
 
 
+def protocol_version(sha):
+    try:
+        with urllib.request.urlopen(f"https://raw.githubusercontent.com/MystenLabs/sui/{sha}/{VERSION_FILE}", timeout=30) as response:
+            text = response.read().decode()
+    except OSError:
+        return None
+    found = VERSION.search(text)
+    return int(found.group(1)) if found else None
+
+
+def format_change(versions, latest):
+    """New checkpoint data formats ship behind a protocol version bump, so a
+    release that does not raise MAX_PROTOCOL_VERSION above a pin's value
+    cannot add one. An unknown version at any commit proposes anyway."""
+    head = versions[latest]
+    pins = [v for sha, v in versions.items() if sha != latest]
+    if head is None or any(v is None for v in pins):
+        return True
+    return any(head > v for v in pins)
+
+
 def pr_decision(prs, latest):
     marker = f"<!-- sui-deps:{latest} -->"
     for pr in prs:
@@ -120,6 +143,10 @@ def prepare(network, check_only=False):
     print(json.dumps({"network": network, "latest": latest, "pins": pins, "comparisons": statuses, "decision": state}, indent=2))
     output(changed="false", base=run("git", "rev-parse", "HEAD"), latest=latest)
     if check_only or state == "covered":
+        return
+    versions = {sha: protocol_version(sha) for sha in (latest, *statuses)}
+    if not format_change(versions, latest):
+        print(f"MAX_PROTOCOL_VERSION not raised ({json.dumps(versions)}); the release cannot add checkpoint data formats")
         return
     branch = f"automation/sui-deps-{network}"
     prs = json.loads(run("gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "1000", "--json", "number,state,body"))
@@ -158,7 +185,7 @@ def prepare(network, check_only=False):
                 log.write("Dependency resolution timed out\n")
     metadata = {"network": network, "latest": latest, "pins": pins, "comparisons": statuses,
                 "resolution": "failure" if failures else "success", "sdk_rev": sdk_rev,
-                "base": run("git", "rev-parse", "HEAD")}
+                "protocol_versions": versions, "base": run("git", "rev-parse", "HEAD")}
     Path("candidate.json").write_text(json.dumps(metadata, indent=2) + "\n")
     output(changed="true", resolution=metadata["resolution"])
 
@@ -184,6 +211,10 @@ def body():
              f"Update the indexer workspace dependencies to Sui `{meta['network']}` at `{meta['latest']}`."]
     if meta.get("sdk_rev"):
         lines.append(f"Rust SDK revision from that exact Sui commit: `{meta['sdk_rev']}`.")
+    versions = meta.get("protocol_versions") or {}
+    if versions:
+        pinned = sorted({str(v) for sha, v in versions.items() if sha != meta["latest"]})
+        lines.append(f"`MAX_PROTOCOL_VERSION`: {', '.join(pinned)} at the pins, {versions.get(meta['latest'])} at the release.")
     lines += ["", "## Upstream changes", ""]
     for workspace, pins in meta["pins"].items():
         for pin in pins:
