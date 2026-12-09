@@ -56,13 +56,13 @@ jobs:
       # Install the Mainnet release of the Sui CLI. Homebrew's `sui` formula is built from the
       # testnet tag, which can trail Mainnet's protocol version: testnet-v1.83.1 supports up to
       # protocol 140, so it refuses to build any transaction once Mainnet runs 141. A Mainnet
-      # release falls behind too: mainnet-v1.83.1 stops at 141 and Mainnet ran 144 on 2026-12-07.
-      # The checksum is the release asset's published sha256. To move to a newer release, update
-      # both values.
+      # release falls behind too: mainnet-v1.83.1 stops at 141 and Mainnet ran 144 on 2026-12-07,
+      # and mainnet-v1.85.2 stops at 144 and Mainnet moved to 145 on 2026-12-09. The checksum is
+      # the release asset's published sha256. To move to a newer release, update both values.
       - name: Install Sui (Mainnet release)
         env:
-          SUI_RELEASE: mainnet-v1.85.2
-          SUI_SHA256: bf830bab6f5ed6949c0ab5587af9867d1982184b3711d8c02a3a8a9e0ca17da4
+          SUI_RELEASE: mainnet-v1.85.3
+          SUI_SHA256: 169e4144b0a4e0be110e5017e5f4959ed6704c798cb25bf07b155febd69e13de
         run: |
           set -euo pipefail
           archive="sui-${SUI_RELEASE}-macos-arm64.tgz"
