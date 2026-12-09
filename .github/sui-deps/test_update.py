@@ -52,6 +52,10 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
 '''
         self.assertIn(f'rev = "{NEW}"', update.rewrite(text, NEW, SDK))
 
+    def test_matches_repository_url_spelling_variants(self):
+        text = f'[dependencies]\nsui-sdk-types = {{ git = "https://github.com/mystenlabs/sui-rust-sdk", rev = "{OLD}" }}\n'
+        self.assertIn(f'rev = "{SDK}"', update.rewrite(text, NEW, SDK))
+
     def test_no_automatic_mainnet_downgrade(self):
         self.assertEqual(update.decision(['behind', 'identical']), 'covered')
         with self.assertRaisesRegex(ValueError, 'downgrade'):

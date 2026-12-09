@@ -15,6 +15,11 @@ SHA = re.compile(r"[0-9a-f]{40}")
 HERE = Path(__file__).resolve().parent
 
 
+def canonical(url):
+    """Git hosts treat owner-name case and a .git suffix as the same repository."""
+    return (url or "").rstrip("/").removesuffix(".git").lower()
+
+
 def run(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs).strip()
 
@@ -26,7 +31,7 @@ def config():
 def locked_revisions(text):
     sources = [p.get("source", "") for p in tomllib.loads(text)["package"]]
     revs = {s.rsplit("#", 1)[-1] for s in sources
-            if s.split("?", 1)[0].split("#", 1)[0] == "git+" + SUI}
+            if canonical(s.split("?", 1)[0].split("#", 1)[0]) == canonical("git+" + SUI)}
     if not revs or any(not SHA.fullmatch(r) for r in revs):
         raise ValueError("Missing or invalid locked Sui revision")
     return sorted(revs)
@@ -36,7 +41,7 @@ def dependencies(data):
     """Read dependency tables, including workspace, target and patch tables."""
     for key, value in data.items():
         if isinstance(value, dict):
-            if value.get("git") in (SUI, SDK):
+            if canonical(value.get("git")) in (canonical(SUI), canonical(SDK)):
                 yield key, value
             else:
                 yield from dependencies(value)
@@ -50,9 +55,9 @@ def rewrite(text, latest, sdk_rev):
         nonlocal count
         table = match.group(0)
         spec = tomllib.loads("dep = " + table)["dep"]
-        if spec.get("git") not in (SUI, SDK):
+        if canonical(spec.get("git")) not in (canonical(SUI), canonical(SDK)):
             return table
-        target = latest if spec["git"] == SUI else sdk_rev
+        target = latest if canonical(spec["git"]) == canonical(SUI) else sdk_rev
         if not SHA.fullmatch(target or ""):
             raise ValueError("Upstream dependency must have a full SHA")
         selectors = [k for k in ("branch", "tag", "rev") if k in spec]
@@ -66,7 +71,7 @@ def rewrite(text, latest, sdk_rev):
     if count != len(expected):
         raise ValueError("Unsupported dependency layout; update the rewriter explicitly")
     for _, spec in dependencies(tomllib.loads(updated)):
-        target = latest if spec["git"] == SUI else sdk_rev
+        target = latest if canonical(spec["git"]) == canonical(SUI) else sdk_rev
         if spec.get("rev") != target or "branch" in spec or "tag" in spec:
             raise ValueError("Unsupported selector syntax; dependency was not rewritten")
     return updated
@@ -125,7 +130,7 @@ def prepare(network, check_only=False):
     # Depend on the upstream manifest's layout only when a direct git SDK
     # dependency actually needs aligning; this repository may have none.
     sdk_rev = None
-    if any(spec.get("git") == SDK for name in cfg["manifests"]
+    if any(canonical(spec.get("git")) == canonical(SDK) for name in cfg["manifests"]
            for _, spec in dependencies(tomllib.loads(Path(name).read_text()))):
         with urllib.request.urlopen(f"https://raw.githubusercontent.com/MystenLabs/sui/{latest}/Cargo.toml", timeout=30) as response:
             upstream = tomllib.loads(response.read().decode())

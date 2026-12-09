@@ -149,6 +149,25 @@ jobs:
             gh api -X POST "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/requested_reviewers" -f "reviewers[]=$reviewer" \
               || echo "::warning::Could not request reviewer $reviewer"
           done
+      - name: Announce a newly opened proposal on Slack
+        if: steps.pr.outputs.pull-request-operation == 'created'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SUI_DEPS_SLACK_WEBHOOK_URL }}
+          TITLE: ${{ steps.body.outputs.title }}
+          PR_URL: ${{ steps.pr.outputs.pull-request-url }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SLACK_WEBHOOK_URL" ]]; then
+            echo "::warning::SUI_DEPS_SLACK_WEBHOOK_URL is not configured; skipping the Slack notification"
+            exit 0
+          fi
+          text="$(printf '📦 %s: new Sui dependency proposal "%s" awaiting review: %s' \
+            "$GITHUB_REPOSITORY" "$TITLE" "$PR_URL")"
+          jq --null-input --arg text "$text" '{text: $text}' \
+            | curl --silent --show-error --fail \
+              --header 'Content-Type: application/json; charset=utf-8' \
+              --data @- "$SLACK_WEBHOOK_URL" \
+              --output /dev/null
       - name: Flag validation failures after preserving the draft
         if: needs.prepare.outputs.resolution != 'success' || needs.test.result != 'success'
         run: exit 1

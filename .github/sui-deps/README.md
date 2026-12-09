@@ -24,6 +24,8 @@ An existing draft for the same upstream SHA is left untouched, preserving human 
 
 Optionally set repository variable `SUI_DEPS_REVIEWERS` to comma-separated GitHub usernames. Review requests are attempted after creating the draft, so a bad username cannot prevent creation. Configure GitHub Actions failure notifications for the owning team, particularly for stale drafts and preparation failures.
 
+Optionally set repository secret `SUI_DEPS_SLACK_WEBHOOK_URL` to a Slack incoming webhook for the channel that should hear about new proposals (`#defi-eng`). Newly opened drafts are announced there; updates to an existing draft branch are not. When the secret is absent the step logs a warning and the run continues.
+
 Release-branch polling can occur after a release starts rolling out; it is not an advance activation deadline guarantee. It complements format-change notifications and release coordination. Reviewers must check the upstream diff, protocol activation timing, application migrations and Docker toolchain compatibility. Then merge, build the accepted application commit through the usual deployment process, update the matching network's image pin in `sui-operations`, and verify checkpoint progress. Merging or a green scheduled run does not complete deployment.
 
 For a read-only local check (authenticated `gh`, Python 3.11+ and git required):
