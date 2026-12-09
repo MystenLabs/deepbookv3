@@ -6,6 +6,9 @@ on:
       network:
         required: true
         type: string
+    secrets:
+      SUI_DEPS_SLACK_WEBHOOK_URL:
+        required: false
 
 permissions: {}
 

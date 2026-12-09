@@ -23,3 +23,5 @@ jobs:
     uses: ./.github/workflows/sui-deps-candidate.yml
     with:
       network: ${{ matrix.network }}
+    secrets:
+      SUI_DEPS_SLACK_WEBHOOK_URL: ${{ secrets.SUI_DEPS_SLACK_WEBHOOK_URL }}
