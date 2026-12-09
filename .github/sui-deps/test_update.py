@@ -81,13 +81,14 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
                 os.chdir(folder)
                 Path('candidate.json').write_text(json.dumps({
                     'network': 'testnet', 'latest': NEW, 'pins': {'.': [OLD]},
-                    'sdk_rev': SDK, 'resolution': 'failure', 'comparisons': {OLD: 'diverged'}}))
+                    'sdk_rev': None, 'resolution': 'failure', 'comparisons': {OLD: 'diverged'}}))
                 Path('resolution.log').write_text('</pre><script>bad</script>')
                 with patch.dict(os.environ, {'TEST_RESULT': 'skipped', 'GITHUB_SERVER_URL': 'https://github.com',
                                              'GITHUB_REPOSITORY': 'example/repo', 'GITHUB_RUN_ID': '123'}), patch.object(update, 'output') as output:
                     update.body()
                     self.assertTrue(output.call_args.kwargs['title'].startswith('[validation failing]'))
                 body = Path('pr-body.md').read_text()
+                self.assertNotIn('Rust SDK revision', body)
                 self.assertIn('histories diverge', body)
                 self.assertIn('&lt;script&gt;', body)
                 self.assertIn('Merging does not deploy', body)
@@ -109,7 +110,6 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
 
 class PrepareTests(unittest.TestCase):
     def test_failed_resolution_still_produces_candidate_artifact(self):
-        import io
         old_dir = Path.cwd()
         with tempfile.TemporaryDirectory() as folder:
             try:
@@ -126,15 +126,17 @@ class PrepareTests(unittest.TestCase):
                     if args[:3] == ('gh', 'pr', 'list'):
                         return '[]'
                     raise AssertionError(args)
-                upstream = f'[workspace.dependencies]\nsui-rpc = {{ rev = "{SDK}" }}\n'.encode()
                 with patch.object(update, 'config', return_value={'workspaces':['.'], 'manifests':['Cargo.toml']}), \
                      patch.object(update, 'run', side_effect=remote), \
-                     patch.object(update.urllib.request, 'urlopen', return_value=io.BytesIO(upstream)), \
+                     patch.object(update.urllib.request, 'urlopen',
+                                  side_effect=AssertionError('fetched the upstream manifest without an SDK dependency')), \
                      patch.object(update.subprocess, 'run', return_value=update.subprocess.CompletedProcess([], 1)), \
                      patch.dict(os.environ, {'GITHUB_OUTPUT': str(Path(folder)/'outputs')}):
                     update.prepare('testnet')
                 self.assertIn('changed=true', Path('outputs').read_text())
-                self.assertEqual(json.loads(Path('candidate.json').read_text())['resolution'], 'failure')
+                candidate = json.loads(Path('candidate.json').read_text())
+                self.assertEqual(candidate['resolution'], 'failure')
+                self.assertIsNone(candidate['sdk_rev'])
                 self.assertIn(NEW, Path('Cargo.toml').read_text())
                 self.assertIn(OLD, Path('Cargo.lock').read_text())
             finally:

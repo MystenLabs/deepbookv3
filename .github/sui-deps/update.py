@@ -53,7 +53,7 @@ def rewrite(text, latest, sdk_rev):
         if spec.get("git") not in (SUI, SDK):
             return table
         target = latest if spec["git"] == SUI else sdk_rev
-        if not SHA.fullmatch(target):
+        if not SHA.fullmatch(target or ""):
             raise ValueError("Upstream dependency must have a full SHA")
         selectors = [k for k in ("branch", "tag", "rev") if k in spec]
         if len(selectors) != 1:
@@ -122,9 +122,14 @@ def prepare(network, check_only=False):
     print(state)
     if state != "new":
         return
-    with urllib.request.urlopen(f"https://raw.githubusercontent.com/MystenLabs/sui/{latest}/Cargo.toml", timeout=30) as response:
-        upstream = tomllib.loads(response.read().decode())
-    sdk_rev = upstream["workspace"]["dependencies"]["sui-rpc"]["rev"]
+    # Depend on the upstream manifest's layout only when a direct git SDK
+    # dependency actually needs aligning; this repository may have none.
+    sdk_rev = None
+    if any(spec.get("git") == SDK for name in cfg["manifests"]
+           for _, spec in dependencies(tomllib.loads(Path(name).read_text()))):
+        with urllib.request.urlopen(f"https://raw.githubusercontent.com/MystenLabs/sui/{latest}/Cargo.toml", timeout=30) as response:
+            upstream = tomllib.loads(response.read().decode())
+        sdk_rev = upstream["workspace"]["dependencies"]["sui-rpc"]["rev"]
     for name in cfg["manifests"]:
         path = Path(name)
         path.write_text(rewrite(path.read_text(), latest, sdk_rev))
@@ -171,9 +176,10 @@ def body():
     if not good:
         title = "[validation failing] " + title
     lines = [f"<!-- sui-deps:{meta['latest']} -->", "## Summary", "",
-             f"Update the indexer workspace dependencies to Sui `{meta['network']}` at `{meta['latest']}`.",
-             f"Rust SDK revision from that exact Sui commit: `{meta['sdk_rev']}`.", "",
-             "## Upstream changes", ""]
+             f"Update the indexer workspace dependencies to Sui `{meta['network']}` at `{meta['latest']}`."]
+    if meta.get("sdk_rev"):
+        lines.append(f"Rust SDK revision from that exact Sui commit: `{meta['sdk_rev']}`.")
+    lines += ["", "## Upstream changes", ""]
     for workspace, pins in meta["pins"].items():
         for pin in pins:
             lines.append(f"- `{workspace}`: [{pin[:12]} → {meta['latest'][:12]}](https://github.com/MystenLabs/sui/compare/{pin}...{meta['latest']}) ({meta['comparisons'][pin]}).")
