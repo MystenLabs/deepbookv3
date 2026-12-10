@@ -16,12 +16,13 @@ SHA = re.compile(r"[0-9a-f]{40}")
 VERSION_FILE = "crates/sui-protocol-config/src/lib.rs"
 VERSION = re.compile(r"const MAX_PROTOCOL_VERSION: u64 = (\d+);")
 FORMAT_FILES = (
-    # The snapshot registers the serialized transaction, effects, event and
-    # checkpoint types (it catches Sui f0cc912, which adds a wire variant
-    # with MAX_PROTOCOL_VERSION at 137 on both sides) but records
-    # GenericSignature as an opaque byte sequence, so a new signature scheme
-    # (e.g. passkey, Sui 9b8a5ae) changes decoding without touching it; the
-    # scheme dispatch and the flag-byte enum live in the two source files.
+    # Advisory triage only, never a skip condition: the snapshot registers
+    # the serialized transaction, effects, event and checkpoint types (it
+    # moves for Sui f0cc912) but records GenericSignature as opaque bytes,
+    # so scheme dispatch and the flag-byte enum are digested too (passkey,
+    # Sui 9b8a5ae). Decoding still also lives in per-scheme modules and
+    # dependency crates: Sui 9b79eb3 changed passkey challenge parsing in
+    # passkey_authenticator.rs alone, invisible to any such file list.
     "crates/sui-types/tests/snapshots/format__sui.yaml.snap",
     "crates/sui-types/src/signature.rs",
     "crates/sui-types/src/crypto.rs",
@@ -114,9 +115,7 @@ def protocol_version(sha):
 
 
 def wire_format(sha):
-    """A joint digest of Sui's wire-format surface at a commit, or None.
-
-    A decode-relevant change outside FORMAT_FILES would not be seen."""
+    """A joint digest of Sui's wire-format surface at a commit, or None."""
     digest = hashlib.sha256()
     for name in FORMAT_FILES:
         try:
@@ -129,9 +128,11 @@ def wire_format(sha):
 
 
 def format_change(digests, latest):
-    """Identical wire-format snapshots at the pins and the release head
-    cannot change checkpoint decoding. An unreadable snapshot at any commit
-    proposes anyway."""
+    """Whether the wire-format surface moved between the pins and the head.
+
+    Unreadable digests count as moved. Draft triage information only; a
+    False never suppresses a proposal, because FORMAT_FILES cannot bound
+    decoder impact."""
     head = digests[latest]
     pins = [d for sha, d in digests.items() if sha != latest]
     if head is None or any(d is None for d in pins):
@@ -179,9 +180,11 @@ def prepare(network, check_only=False):
     if check_only or state == "covered":
         return
     digests = {sha: wire_format(sha) for sha in (latest, *statuses)}
-    if not format_change(digests, latest):
-        print(f"wire-format surface unchanged ({json.dumps(digests)}); the release cannot change checkpoint decoding")
-        return
+    if any(d is None for d in digests.values()):
+        surface = "unreadable"
+    else:
+        surface = "changed" if format_change(digests, latest) else "unchanged"
+    print(f"wire-format surface: {surface}")
     versions = {sha: protocol_version(sha) for sha in (latest, *statuses)}
     branch = f"automation/sui-deps-{network}"
     prs = json.loads(run("gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "1000", "--json", "number,state,body"))
@@ -220,7 +223,8 @@ def prepare(network, check_only=False):
                 log.write("Dependency resolution timed out\n")
     metadata = {"network": network, "latest": latest, "pins": pins, "comparisons": statuses,
                 "resolution": "failure" if failures else "success", "sdk_rev": sdk_rev,
-                "protocol_versions": versions, "base": run("git", "rev-parse", "HEAD")}
+                "protocol_versions": versions, "wire_format": surface,
+                "base": run("git", "rev-parse", "HEAD")}
     Path("candidate.json").write_text(json.dumps(metadata, indent=2) + "\n")
     output(changed="true", resolution=metadata["resolution"])
 
@@ -250,6 +254,12 @@ def body():
     if versions:
         pinned = sorted({str(v) for sha, v in versions.items() if sha != meta["latest"]})
         lines.append(f"`MAX_PROTOCOL_VERSION`: {', '.join(pinned)} at the pins, {versions.get(meta['latest'])} at the release.")
+    surface_notes = {
+        "changed": "decoder-visible changes are likely.",
+        "unchanged": "advisory only; decoding also lives in per-scheme modules and dependency crates, so this does not prove compatibility.",
+        "unreadable": "it could not be compared at every commit."}
+    if meta.get("wire_format") in surface_notes:
+        lines.append(f"Wire-format surface (BCS snapshot and signature dispatch): **{meta['wire_format']}** — {surface_notes[meta['wire_format']]}")
     lines += ["", "## Upstream changes", ""]
     for workspace, pins in meta["pins"].items():
         for pin in pins:

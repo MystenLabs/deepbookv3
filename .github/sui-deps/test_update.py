@@ -70,10 +70,9 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
         with self.assertRaises(ValueError):
             update.decision(['unknown'])
 
-    def test_only_a_wire_format_change_proposes(self):
-        # An intra-version wire change (Sui f0cc912) alters the format
-        # snapshot while MAX_PROTOCOL_VERSION stays equal, so the snapshot
-        # gates, not version numbers.
+    def test_format_change_compares_the_surface(self):
+        # Triage info only, never a skip: unchanged surfaces still propose
+        # (Sui 9b79eb3 broke decoding outside every digested file).
         self.assertTrue(update.format_change({NEW: 'fmt-b', OLD: 'fmt-a'}, NEW))
         self.assertFalse(update.format_change({NEW: 'fmt-a', OLD: 'fmt-a'}, NEW))
         self.assertTrue(update.format_change({NEW: None, OLD: 'fmt-a'}, NEW))
@@ -122,7 +121,8 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
                 os.chdir(folder)
                 Path('candidate.json').write_text(json.dumps({
                     'network': 'testnet', 'latest': NEW, 'pins': {'.': [OLD]},
-                    'sdk_rev': None, 'resolution': 'failure', 'comparisons': {OLD: 'diverged'}}))
+                    'sdk_rev': None, 'resolution': 'failure', 'wire_format': 'unchanged',
+                    'comparisons': {OLD: 'diverged'}}))
                 Path('resolution.log').write_text('</pre><script>bad</script>')
                 with patch.dict(os.environ, {'TEST_RESULT': 'skipped', 'GITHUB_SERVER_URL': 'https://github.com',
                                              'GITHUB_REPOSITORY': 'example/repo', 'GITHUB_RUN_ID': '123'}), patch.object(update, 'output') as output:
@@ -131,6 +131,7 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
                 body = Path('pr-body.md').read_text()
                 self.assertNotIn('Rust SDK revision', body)
                 self.assertIn('histories diverge', body)
+                self.assertIn('does not prove compatibility', body)
                 self.assertIn('&lt;script&gt;', body)
                 self.assertIn('Merging does not deploy', body)
             finally:
@@ -150,28 +151,6 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
             update.locked_revisions((workspace_root / 'Cargo.lock').read_text())
 
 class PrepareTests(unittest.TestCase):
-    def test_unchanged_wire_format_skips_proposal(self):
-        old_dir = Path.cwd()
-        with tempfile.TemporaryDirectory() as folder:
-            try:
-                os.chdir(folder)
-                Path('Cargo.lock').write_text(f'[[package]]\nname = "sui-types"\nversion = "0.1.0"\nsource = "git+{update.SUI}?branch=testnet#{OLD}"\n')
-                def remote(*args):
-                    if args[:2] == ('git', 'ls-remote'):
-                        return NEW + '\trefs/heads/testnet'
-                    if args[:2] == ('git', 'rev-parse'):
-                        return OLD
-                    if args[:2] == ('gh', 'api'):
-                        return '{"status":"ahead"}'
-                    raise AssertionError(args)  # in particular, no gh pr list
-                with patch.object(update, 'config', return_value={'workspaces': ['.'], 'manifests': ['Cargo.toml']}), \
-                     patch.object(update, 'wire_format', return_value='fmt-a'), \
-                     patch.object(update, 'run', side_effect=remote):
-                    update.prepare('testnet')
-                self.assertFalse(Path('candidate.json').exists())
-            finally:
-                os.chdir(old_dir)
-
     def test_failed_resolution_still_produces_candidate_artifact(self):
         old_dir = Path.cwd()
         with tempfile.TemporaryDirectory() as folder:
@@ -190,7 +169,7 @@ class PrepareTests(unittest.TestCase):
                         return '[]'
                     raise AssertionError(args)
                 with patch.object(update, 'config', return_value={'workspaces':['.'], 'manifests':['Cargo.toml']}), \
-                     patch.object(update, 'wire_format', side_effect=lambda sha: {NEW: 'fmt-b', OLD: 'fmt-a'}[sha]), \
+                     patch.object(update, 'wire_format', return_value='fmt-same'), \
                      patch.object(update, 'protocol_version', side_effect=lambda sha: {NEW: 131, OLD: 130}[sha]), \
                      patch.object(update, 'run', side_effect=remote), \
                      patch.object(update.urllib.request, 'urlopen',
@@ -202,6 +181,8 @@ class PrepareTests(unittest.TestCase):
                 candidate = json.loads(Path('candidate.json').read_text())
                 self.assertEqual(candidate['resolution'], 'failure')
                 self.assertIsNone(candidate['sdk_rev'])
+                # An unchanged wire-format surface must never suppress the draft.
+                self.assertEqual(candidate['wire_format'], 'unchanged')
                 self.assertIn(NEW, Path('Cargo.toml').read_text())
                 self.assertIn(OLD, Path('Cargo.lock').read_text())
             finally:
