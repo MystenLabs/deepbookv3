@@ -70,12 +70,27 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
         with self.assertRaises(ValueError):
             update.decision(['unknown'])
 
-    def test_only_a_protocol_version_bump_proposes(self):
-        self.assertTrue(update.format_change({NEW: 131, OLD: 130}, NEW))
-        self.assertFalse(update.format_change({NEW: 130, OLD: 130}, NEW))
-        self.assertFalse(update.format_change({NEW: 129, OLD: 130}, NEW))
-        self.assertTrue(update.format_change({NEW: None, OLD: 130}, NEW))
-        self.assertTrue(update.format_change({NEW: 131, OLD: None}, NEW))
+    def test_only_a_protocol_config_change_proposes(self):
+        # An intra-version wire change (Sui f0cc912) alters the crate tree
+        # while MAX_PROTOCOL_VERSION stays equal, so trees gate, not versions.
+        self.assertTrue(update.format_change({NEW: 'tree-b', OLD: 'tree-a'}, NEW))
+        self.assertFalse(update.format_change({NEW: 'tree-a', OLD: 'tree-a'}, NEW))
+        self.assertTrue(update.format_change({NEW: None, OLD: 'tree-a'}, NEW))
+        self.assertTrue(update.format_change({NEW: 'tree-b', OLD: None}, NEW))
+
+    def test_protocol_tree_reads_the_crate_entry_and_fails_open(self):
+        listing = json.dumps([{"path": "crates/sui-types", "sha": "x"},
+                              {"path": "crates/sui-protocol-config", "sha": "tree-a"}])
+        with patch.object(update, 'run', return_value=listing):
+            self.assertEqual(update.protocol_tree(OLD), 'tree-a')
+        with patch.object(update, 'run', side_effect=update.subprocess.CalledProcessError(1, 'gh')):
+            self.assertIsNone(update.protocol_tree(OLD))
+        with patch.object(update, 'run', return_value='[]'):
+            self.assertIsNone(update.protocol_tree(OLD))
+
+    def test_paths_cover_the_allowlist_and_lockfiles(self):
+        with patch.object(update, 'config', return_value={'workspaces': ['.', 'sub'], 'manifests': ['Cargo.toml', 'sub/Cargo.toml']}):
+            self.assertEqual(update.paths(), ['Cargo.toml', 'sub/Cargo.toml', 'Cargo.lock', 'sub/Cargo.lock'])
 
     def test_protocol_version_parse_fails_open(self):
         page = io.BytesIO(b"mod x;\nconst MAX_PROTOCOL_VERSION: u64 = 130;\n")
@@ -130,7 +145,7 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
             update.locked_revisions((workspace_root / 'Cargo.lock').read_text())
 
 class PrepareTests(unittest.TestCase):
-    def test_unchanged_protocol_version_skips_proposal(self):
+    def test_unchanged_protocol_config_skips_proposal(self):
         old_dir = Path.cwd()
         with tempfile.TemporaryDirectory() as folder:
             try:
@@ -145,7 +160,7 @@ class PrepareTests(unittest.TestCase):
                         return '{"status":"ahead"}'
                     raise AssertionError(args)  # in particular, no gh pr list
                 with patch.object(update, 'config', return_value={'workspaces': ['.'], 'manifests': ['Cargo.toml']}), \
-                     patch.object(update, 'protocol_version', return_value=130), \
+                     patch.object(update, 'protocol_tree', return_value='tree-a'), \
                      patch.object(update, 'run', side_effect=remote):
                     update.prepare('testnet')
                 self.assertFalse(Path('candidate.json').exists())
@@ -170,6 +185,7 @@ class PrepareTests(unittest.TestCase):
                         return '[]'
                     raise AssertionError(args)
                 with patch.object(update, 'config', return_value={'workspaces':['.'], 'manifests':['Cargo.toml']}), \
+                     patch.object(update, 'protocol_tree', side_effect=lambda sha: {NEW: 'tree-b', OLD: 'tree-a'}[sha]), \
                      patch.object(update, 'protocol_version', side_effect=lambda sha: {NEW: 131, OLD: 130}[sha]), \
                      patch.object(update, 'run', side_effect=remote), \
                      patch.object(update.urllib.request, 'urlopen',

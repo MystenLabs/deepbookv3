@@ -14,6 +14,7 @@ SDK = "https://github.com/MystenLabs/sui-rust-sdk.git"
 SHA = re.compile(r"[0-9a-f]{40}")
 VERSION_FILE = "crates/sui-protocol-config/src/lib.rs"
 VERSION = re.compile(r"const MAX_PROTOCOL_VERSION: u64 = (\d+);")
+PROTOCOL_CRATE = "crates/sui-protocol-config"
 HERE = Path(__file__).resolve().parent
 
 
@@ -101,15 +102,37 @@ def protocol_version(sha):
     return int(found.group(1)) if found else None
 
 
-def format_change(versions, latest):
-    """New checkpoint data formats ship behind a protocol version bump, so a
-    release that does not raise MAX_PROTOCOL_VERSION above a pin's value
-    cannot add one. An unknown version at any commit proposes anyway."""
-    head = versions[latest]
-    pins = [v for sha, v in versions.items() if sha != latest]
-    if head is None or any(v is None for v in pins):
+def protocol_tree(sha):
+    """The git tree id of the protocol-config crate at a commit, or None."""
+    try:
+        entries = json.loads(run("gh", "api", f"repos/MystenLabs/sui/contents/crates?ref={sha}"))
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        return None
+    for entry in entries:
+        if entry.get("path") == PROTOCOL_CRATE:
+            return entry.get("sha") or None
+    return None
+
+
+def format_change(trees, latest):
+    """New checkpoint data formats are enabled through sui-protocol-config —
+    a version bump and an intra-version feature flag (e.g. Sui commit
+    f0cc912, which adds a wire variant with MAX_PROTOCOL_VERSION at 137 on
+    both sides) both edit that crate — so identical crate trees at the pins
+    and the release head cannot change decoding. An unreadable tree at any
+    commit proposes anyway."""
+    head = trees[latest]
+    pins = [t for sha, t in trees.items() if sha != latest]
+    if head is None or any(t is None for t in pins):
         return True
-    return any(head > v for v in pins)
+    return any(head != t for t in pins)
+
+
+def paths():
+    """The dependency files a proposal may change: used by the workflow to
+    refuse publishing when main moved past the validated base."""
+    cfg = config()
+    return cfg["manifests"] + [str(Path(w, "Cargo.lock")) for w in cfg["workspaces"]]
 
 
 def pr_decision(prs, latest):
@@ -144,10 +167,11 @@ def prepare(network, check_only=False):
     output(changed="false", base=run("git", "rev-parse", "HEAD"), latest=latest)
     if check_only or state == "covered":
         return
-    versions = {sha: protocol_version(sha) for sha in (latest, *statuses)}
-    if not format_change(versions, latest):
-        print(f"MAX_PROTOCOL_VERSION not raised ({json.dumps(versions)}); the release cannot add checkpoint data formats")
+    trees = {sha: protocol_tree(sha) for sha in (latest, *statuses)}
+    if not format_change(trees, latest):
+        print(f"sui-protocol-config unchanged ({json.dumps(trees)}); the release cannot change checkpoint decoding")
         return
+    versions = {sha: protocol_version(sha) for sha in (latest, *statuses)}
     branch = f"automation/sui-deps-{network}"
     prs = json.loads(run("gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "1000", "--json", "number,state,body"))
     state = pr_decision(prs, latest)
@@ -241,7 +265,7 @@ def body():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["prepare", "test", "body"])
+    parser.add_argument("command", choices=["prepare", "test", "body", "paths"])
     parser.add_argument("--network", choices=["testnet", "mainnet"])
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args()
@@ -251,5 +275,7 @@ if __name__ == "__main__":
         prepare(args.network, args.check_only)
     elif args.command == "test":
         raise SystemExit(test())
+    elif args.command == "paths":
+        print("\n".join(paths()))
     else:
         body()

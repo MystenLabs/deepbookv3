@@ -117,6 +117,18 @@ jobs:
         with:
           name: sui-test-log-${{ inputs.network }}
           path: .
+      - name: Refuse to publish when dependency files moved past the validated base
+        env:
+          BASE: ${{ needs.prepare.outputs.base }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" main
+          mapfile -t paths < <(python3 .github/sui-deps/update.py paths)
+          if ! git diff --quiet "$BASE" FETCH_HEAD -- "${paths[@]}"; then
+            echo "::error::Dependency files on main changed after validated base $BASE; rerun the nightly workflow to regenerate from the new base"
+            exit 1
+          fi
       - name: Write PR summary
         id: body
         env:
