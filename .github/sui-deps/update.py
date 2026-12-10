@@ -1,5 +1,6 @@
 """Prepare reviewed Sui release dependency updates; never deploy or merge."""
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -14,7 +15,7 @@ SDK = "https://github.com/MystenLabs/sui-rust-sdk.git"
 SHA = re.compile(r"[0-9a-f]{40}")
 VERSION_FILE = "crates/sui-protocol-config/src/lib.rs"
 VERSION = re.compile(r"const MAX_PROTOCOL_VERSION: u64 = (\d+);")
-PROTOCOL_CRATE = "crates/sui-protocol-config"
+FORMAT_SNAPSHOT = "crates/sui-types/tests/snapshots/format__sui.yaml.snap"
 HERE = Path(__file__).resolve().parent
 
 
@@ -102,30 +103,30 @@ def protocol_version(sha):
     return int(found.group(1)) if found else None
 
 
-def protocol_tree(sha):
-    """The git tree id of the protocol-config crate at a commit, or None."""
+def wire_format(sha):
+    """A digest of Sui's BCS wire-format snapshot at a commit, or None.
+
+    The snapshot registers the serialized transaction, effects, event and
+    checkpoint types, so it changes exactly when decoding can (it catches
+    Sui commit f0cc912, which adds a wire variant with MAX_PROTOCOL_VERSION
+    at 137 on both sides); a type absent from Sui's format test would not
+    be seen."""
     try:
-        entries = json.loads(run("gh", "api", f"repos/MystenLabs/sui/contents/crates?ref={sha}"))
-    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        with urllib.request.urlopen(f"https://raw.githubusercontent.com/MystenLabs/sui/{sha}/{FORMAT_SNAPSHOT}", timeout=30) as response:
+            return hashlib.sha256(response.read()).hexdigest()
+    except OSError:
         return None
-    for entry in entries:
-        if entry.get("path") == PROTOCOL_CRATE:
-            return entry.get("sha") or None
-    return None
 
 
-def format_change(trees, latest):
-    """New checkpoint data formats are enabled through sui-protocol-config —
-    a version bump and an intra-version feature flag (e.g. Sui commit
-    f0cc912, which adds a wire variant with MAX_PROTOCOL_VERSION at 137 on
-    both sides) both edit that crate — so identical crate trees at the pins
-    and the release head cannot change decoding. An unreadable tree at any
-    commit proposes anyway."""
-    head = trees[latest]
-    pins = [t for sha, t in trees.items() if sha != latest]
-    if head is None or any(t is None for t in pins):
+def format_change(digests, latest):
+    """Identical wire-format snapshots at the pins and the release head
+    cannot change checkpoint decoding. An unreadable snapshot at any commit
+    proposes anyway."""
+    head = digests[latest]
+    pins = [d for sha, d in digests.items() if sha != latest]
+    if head is None or any(d is None for d in pins):
         return True
-    return any(head != t for t in pins)
+    return any(head != d for d in pins)
 
 
 def paths():
@@ -167,9 +168,9 @@ def prepare(network, check_only=False):
     output(changed="false", base=run("git", "rev-parse", "HEAD"), latest=latest)
     if check_only or state == "covered":
         return
-    trees = {sha: protocol_tree(sha) for sha in (latest, *statuses)}
-    if not format_change(trees, latest):
-        print(f"sui-protocol-config unchanged ({json.dumps(trees)}); the release cannot change checkpoint decoding")
+    digests = {sha: wire_format(sha) for sha in (latest, *statuses)}
+    if not format_change(digests, latest):
+        print(f"wire-format snapshot unchanged ({json.dumps(digests)}); the release cannot change checkpoint decoding")
         return
     versions = {sha: protocol_version(sha) for sha in (latest, *statuses)}
     branch = f"automation/sui-deps-{network}"
