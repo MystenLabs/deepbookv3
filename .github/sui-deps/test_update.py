@@ -79,12 +79,18 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
         self.assertTrue(update.format_change({NEW: None, OLD: 'fmt-a'}, NEW))
         self.assertTrue(update.format_change({NEW: 'fmt-b', OLD: None}, NEW))
 
-    def test_wire_format_digests_the_snapshot_and_fails_open(self):
+    def test_wire_format_digests_every_surface_file_and_fails_open(self):
         import hashlib
-        body = b"SuiTransaction:ENUM"
-        with patch.object(update.urllib.request, 'urlopen', return_value=io.BytesIO(body)):
-            self.assertEqual(update.wire_format(OLD), hashlib.sha256(body).hexdigest())
-        with patch.object(update.urllib.request, 'urlopen', side_effect=update.urllib.error.URLError('gone')):
+        # The snapshot alone misses signature schemes (Sui 9b8a5ae), so the
+        # surface must include the signature dispatch and flag-byte files.
+        self.assertIn("crates/sui-types/src/signature.rs", update.FORMAT_FILES)
+        self.assertIn("crates/sui-types/src/crypto.rs", update.FORMAT_FILES)
+        bodies = [b"snapshot", b"signature dispatch", b"flag enum"]
+        expected = hashlib.sha256(b"\x00".join(bodies) + b"\x00").hexdigest()
+        with patch.object(update.urllib.request, 'urlopen', side_effect=[io.BytesIO(b) for b in bodies]):
+            self.assertEqual(update.wire_format(OLD), expected)
+        with patch.object(update.urllib.request, 'urlopen',
+                          side_effect=[io.BytesIO(bodies[0]), update.urllib.error.URLError('gone')]):
             self.assertIsNone(update.wire_format(OLD))
 
     def test_paths_cover_the_allowlist_and_lockfiles(self):

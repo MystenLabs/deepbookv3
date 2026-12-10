@@ -15,7 +15,17 @@ SDK = "https://github.com/MystenLabs/sui-rust-sdk.git"
 SHA = re.compile(r"[0-9a-f]{40}")
 VERSION_FILE = "crates/sui-protocol-config/src/lib.rs"
 VERSION = re.compile(r"const MAX_PROTOCOL_VERSION: u64 = (\d+);")
-FORMAT_SNAPSHOT = "crates/sui-types/tests/snapshots/format__sui.yaml.snap"
+FORMAT_FILES = (
+    # The snapshot registers the serialized transaction, effects, event and
+    # checkpoint types (it catches Sui f0cc912, which adds a wire variant
+    # with MAX_PROTOCOL_VERSION at 137 on both sides) but records
+    # GenericSignature as an opaque byte sequence, so a new signature scheme
+    # (e.g. passkey, Sui 9b8a5ae) changes decoding without touching it; the
+    # scheme dispatch and the flag-byte enum live in the two source files.
+    "crates/sui-types/tests/snapshots/format__sui.yaml.snap",
+    "crates/sui-types/src/signature.rs",
+    "crates/sui-types/src/crypto.rs",
+)
 HERE = Path(__file__).resolve().parent
 
 
@@ -104,18 +114,18 @@ def protocol_version(sha):
 
 
 def wire_format(sha):
-    """A digest of Sui's BCS wire-format snapshot at a commit, or None.
+    """A joint digest of Sui's wire-format surface at a commit, or None.
 
-    The snapshot registers the serialized transaction, effects, event and
-    checkpoint types, so it changes exactly when decoding can (it catches
-    Sui commit f0cc912, which adds a wire variant with MAX_PROTOCOL_VERSION
-    at 137 on both sides); a type absent from Sui's format test would not
-    be seen."""
-    try:
-        with urllib.request.urlopen(f"https://raw.githubusercontent.com/MystenLabs/sui/{sha}/{FORMAT_SNAPSHOT}", timeout=30) as response:
-            return hashlib.sha256(response.read()).hexdigest()
-    except OSError:
-        return None
+    A decode-relevant change outside FORMAT_FILES would not be seen."""
+    digest = hashlib.sha256()
+    for name in FORMAT_FILES:
+        try:
+            with urllib.request.urlopen(f"https://raw.githubusercontent.com/MystenLabs/sui/{sha}/{name}", timeout=30) as response:
+                digest.update(response.read())
+        except OSError:
+            return None
+        digest.update(b"\x00")
+    return digest.hexdigest()
 
 
 def format_change(digests, latest):
@@ -170,7 +180,7 @@ def prepare(network, check_only=False):
         return
     digests = {sha: wire_format(sha) for sha in (latest, *statuses)}
     if not format_change(digests, latest):
-        print(f"wire-format snapshot unchanged ({json.dumps(digests)}); the release cannot change checkpoint decoding")
+        print(f"wire-format surface unchanged ({json.dumps(digests)}); the release cannot change checkpoint decoding")
         return
     versions = {sha: protocol_version(sha) for sha in (latest, *statuses)}
     branch = f"automation/sui-deps-{network}"
