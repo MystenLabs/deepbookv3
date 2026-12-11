@@ -1,0 +1,32 @@
+name: Sui dependency automation checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/sui-deps/**'
+      - '.github/workflows/*sui-deps*'
+      # The manifest-allowlist test must run on the PR that adds a Sui
+      # dependency, not first fail the next nightly run.
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/*/Cargo.toml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/sui-deps/**'
+      - '.github/workflows/*sui-deps*'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/*/Cargo.toml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s .github/sui-deps -p 'test_*.py'
