@@ -140,6 +140,19 @@ def format_change(digests, latest):
     return any(head != d for d in pins)
 
 
+def downgrade(versions, latest):
+    """A diverged head whose MAX_PROTOCOL_VERSION is below a pin's is an
+    older release (the mainnet branch, once the pin has adopted a newer
+    testnet release); proposing it would move the workspace backward. This
+    is a direction guard, not a format gate: same-version and newer heads
+    always propose, and unknown versions do not skip."""
+    head = versions[latest]
+    pins = [v for sha, v in versions.items() if sha != latest]
+    if head is None or any(v is None for v in pins):
+        return False
+    return any(head < v for v in pins)
+
+
 def paths():
     """The dependency files a proposal may change: used by the workflow to
     refuse publishing when main moved past the validated base."""
@@ -179,13 +192,16 @@ def prepare(network, check_only=False):
     output(changed="false", base=run("git", "rev-parse", "HEAD"), latest=latest)
     if check_only or state == "covered":
         return
+    versions = {sha: protocol_version(sha) for sha in (latest, *statuses)}
+    if downgrade(versions, latest):
+        print(f"MAX_PROTOCOL_VERSION at the head is below a pin's ({json.dumps(versions)}); not proposing an older release")
+        return
     digests = {sha: wire_format(sha) for sha in (latest, *statuses)}
     if any(d is None for d in digests.values()):
         surface = "unreadable"
     else:
         surface = "changed" if format_change(digests, latest) else "unchanged"
     print(f"wire-format surface: {surface}")
-    versions = {sha: protocol_version(sha) for sha in (latest, *statuses)}
     branch = f"automation/sui-deps-{network}"
     prs = json.loads(run("gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "1000", "--json", "number,state,body"))
     state = pr_decision(prs, latest)
@@ -275,11 +291,12 @@ def body():
               "", "## Breaking changes", "", "Not yet assessed: review the upstream diff, API/compiler errors and schema compatibility. This is a draft dependency proposal.",
               "", "## Rollout", "", "Merging does not deploy. Review both networks' compatibility, build an image from the accepted application commit, then update the appropriate image pin in sui-operations and verify checkpoint progress. Review application migrations before promoting to mainnet.",
               "", "This monitors release branch movement, not scheduled activation or deployed images; a covered source pin does not prove deployment readiness."]
-    for filename in ("resolution.log", "test.log"):
+    # test-log/ keeps the test job's output outside the publishing checkout.
+    for filename in ("resolution.log", "test-log/test.log"):
         if not good and Path(filename).exists():
             # Treat log contents as literal text, never shell or Markdown instructions.
             tail = "\n".join(Path(filename).read_text(errors="replace").splitlines()[-35:])[-6000:]
-            lines += ["", f"### {filename}", "", "<pre>", html.escape(tail), "</pre>"]
+            lines += ["", f"### {Path(filename).name}", "", "<pre>", html.escape(tail), "</pre>"]
     Path("pr-body.md").write_text("\n".join(lines) + "\n")
     output(title=title)
 

@@ -92,6 +92,13 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
                           side_effect=[io.BytesIO(bodies[0]), update.urllib.error.URLError('gone')]):
             self.assertIsNone(update.wire_format(OLD))
 
+    def test_only_a_strictly_older_head_is_a_downgrade(self):
+        self.assertTrue(update.downgrade({NEW: 145, OLD: 146}, NEW))
+        self.assertFalse(update.downgrade({NEW: 146, OLD: 146}, NEW))
+        self.assertFalse(update.downgrade({NEW: 147, OLD: 146}, NEW))
+        self.assertFalse(update.downgrade({NEW: None, OLD: 146}, NEW))
+        self.assertFalse(update.downgrade({NEW: 145, OLD: None}, NEW))
+
     def test_paths_cover_the_allowlist_and_lockfiles(self):
         with patch.object(update, 'config', return_value={'workspaces': ['.', 'sub'], 'manifests': ['Cargo.toml', 'sub/Cargo.toml']}):
             self.assertEqual(update.paths(), ['Cargo.toml', 'sub/Cargo.toml', 'Cargo.lock', 'sub/Cargo.lock'])
@@ -151,6 +158,30 @@ sui-types = {{ git = "{update.SUI}", tag = "mainnet-v1" }}
             update.locked_revisions((workspace_root / 'Cargo.lock').read_text())
 
 class PrepareTests(unittest.TestCase):
+    def test_diverged_older_release_is_not_proposed(self):
+        # A testnet pin at 146 with a diverged mainnet head at 145 must not
+        # draft: it would move the workspace back to an older Sui.
+        old_dir = Path.cwd()
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                os.chdir(folder)
+                Path('Cargo.lock').write_text(f'[[package]]\nname = "sui-types"\nversion = "0.1.0"\nsource = "git+{update.SUI}?branch=testnet#{OLD}"\n')
+                def remote(*args):
+                    if args[:2] == ('git', 'ls-remote'):
+                        return NEW + '\trefs/heads/mainnet'
+                    if args[:2] == ('git', 'rev-parse'):
+                        return OLD
+                    if args[:2] == ('gh', 'api'):
+                        return '{"status":"diverged"}'
+                    raise AssertionError(args)  # in particular, no gh pr list
+                with patch.object(update, 'config', return_value={'workspaces': ['.'], 'manifests': ['Cargo.toml']}), \
+                     patch.object(update, 'protocol_version', side_effect=lambda sha: {NEW: 145, OLD: 146}[sha]), \
+                     patch.object(update, 'run', side_effect=remote):
+                    update.prepare('mainnet')
+                self.assertFalse(Path('candidate.json').exists())
+            finally:
+                os.chdir(old_dir)
+
     def test_failed_resolution_still_produces_candidate_artifact(self):
         old_dir = Path.cwd()
         with tempfile.TemporaryDirectory() as folder:

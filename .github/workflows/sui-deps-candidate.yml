@@ -112,11 +112,12 @@ jobs:
         with:
           name: sui-candidate-${{ inputs.network }}
           path: .
+      # Keep the test job's output outside the checkout this job commits from.
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           name: sui-test-log-${{ inputs.network }}
-          path: .
+          path: test-log
       - name: Refuse to publish when dependency files moved past the validated base
         env:
           BASE: ${{ needs.prepare.outputs.base }}
