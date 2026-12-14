@@ -43,3 +43,7 @@ DEEP/SUI and DEEP/USDC pools will be launched and whitelisted. Whitelisted pools
 ### DEEP Staking & Governance
 
 DEEP tokens can be staked in individual pools, granting the staker access to governance. If the amount of DEEP tokens staked is greater than the pool's stake required, then that user will be able to reap additional benefits from the pool. These benefits include halved trading fees after reaching a trade volume requirement, as well as maker rebates. During every epoch, staked users can submit proposals to change three parameters: taker fees, maker fees, and stake required. If the proposal passes quorum, 1/2 of all current stake, then its effects will be live from the next epoch and onwards.
+
+## Indexer dependency updates
+
+The [nightly Sui dependency workflow](.github/sui-deps/README.md) checks testnet and mainnet release branches and proposes reviewed Rust dependency updates for the core indexer, server and schema workspace. Merging a proposal does not deploy it.
