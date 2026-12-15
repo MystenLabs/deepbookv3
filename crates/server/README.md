@@ -2,6 +2,10 @@
 
 The DeepBook Server is a Rust application that provides a RESTful API for the DeepBook project. It allows users to interact with the DeepBook database and retrieve information about DeepBook events.
 
+## Chain read package configuration
+
+`/orderbook/:pool_name` and `/fees` simulate calls against the DeepBook core package selected by `--env`. The defaults must match `packages/deepbook/Published.toml`; update both together when publishing an upgrade. The `defaults_match_published_packages` test checks this relationship. Override the package with `--deepbook-package-id` or `DEEPBOOK_PACKAGE_ID` when rolling out an upgrade independently of a server rebuild. The chosen package version must be enabled for the pools being queried; a disabled version produces Move abort 11 (`EPackageVersionDisabled`) and HTTP 500.
+
 ## Health & Status Endpoints
 
 ### `/` - Health Check

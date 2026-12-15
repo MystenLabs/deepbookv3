@@ -48,6 +48,8 @@ When the UpgradeCap and the core `DeepbookAdminCap` sit at the same multisig, `m
 
 `enable_version`, `update_allowed_versions`, and `update_pool_allowed_versions` are all explicitly gate-exempt ("This function does not have version restrictions"), so there is no chicken-and-egg deadlock — you can call them from the newly-published package immediately.
 
+Server consumers are part of the same rollout: follow the [package publication and server coordination rule](move.md#package-manifests-and-publication-identity) when upgrading core or retiring an older version.
+
 Gotchas:
 - `enable_version` asserts the version is **not** already present (`EVersionAlreadyEnabled`), so only pass missing versions. Read the live set first: `Registry.inner` is a `Versioned` whose UID is *not* a top-level object (GraphQL `object(address:)` returns null) — read it with `sui client dynamic-field <Registry.inner.id>` and decode the `Field<u64, RegistryInner>` BCS (`allowed_versions` is the first field; same for `PoolInner`).
 - Keep testnet's set equal to mainnet's. Enable the version the *previous* package reports too, or you brick the still-referenced old package. As of 2026-07, both are `{1,2,3,4,5,6,8}`.
