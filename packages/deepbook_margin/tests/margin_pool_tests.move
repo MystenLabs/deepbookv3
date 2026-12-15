@@ -932,6 +932,61 @@ fun new_borrow_after_idle_dust_is_not_charged_for_the_idle_window() {
     cleanup_test(registry, admin_cap, maintainer_cap, clock, scenario);
 }
 
+// DBU-1123. Under a zero-rate curve a live borrow accrues nothing, so `update` holds the
+// timestamp at the borrow for 30 days. Switching to a 200% flat curve must restart it, so
+// right after the switch the borrower still owes exactly the principal. Without the restart,
+// the next accrual would charge 200% over the whole 30 days.
+#[test]
+fun interest_curve_change_does_not_charge_the_held_window() {
+    let margin_pool_config = protocol_config::new_margin_pool_config(
+        test_constants::supply_cap(),
+        test_constants::max_utilization_rate(),
+        test_constants::protocol_spread(),
+        test_constants::min_borrow(),
+    );
+    let zero_curve = protocol_config::new_interest_config(
+        0,
+        0,
+        test_constants::optimal_utilization(),
+        0,
+    );
+    let (mut scenario, mut clock, admin_cap, maintainer_cap, pool_id) = setup_test_with_config(
+        protocol_config::new_protocol_config(margin_pool_config, zero_curve),
+    );
+    let margin_pool_cap = scenario.take_from_sender<MarginPoolCap>();
+    let mut pool = scenario.take_shared_by_id<MarginPool<USDC>>(pool_id);
+    let registry = scenario.take_shared<MarginRegistry>();
+    let m = test_constants::usdc_multiplier();
+
+    let supplier_cap = test_helpers::supply_to_pool(
+        &mut pool,
+        &registry,
+        200_000 * m,
+        &clock,
+        scenario.ctx(),
+    );
+    let borrowed = 100_000 * m;
+    let (borrowed_coin, shares) = pool.borrow(borrowed, &clock, scenario.ctx());
+    destroy(borrowed_coin);
+    advance_time(&mut clock, 30 * DAY_MS);
+    assert_eq!(pool.borrow_shares_to_amount(shares, &clock), borrowed);
+
+    let flat_curve = protocol_config::new_interest_config(
+        FLAT_RATE,
+        0,
+        test_constants::optimal_utilization(),
+        0,
+    );
+    pool.update_interest_params(&registry, flat_curve, &margin_pool_cap, &clock);
+    assert_eq!(pool.last_update_timestamp(), clock.timestamp_ms());
+    assert_eq!(pool.borrow_shares_to_amount(shares, &clock), borrowed);
+
+    destroy(supplier_cap);
+    scenario.return_to_sender(margin_pool_cap);
+    test::return_shared(pool);
+    cleanup_test(registry, admin_cap, maintainer_cap, clock, scenario);
+}
+
 // The same write-off in a 1M USDC pool, then B's one-share repay a second later. Every entry
 // that accrues interest must keep working: capital injection, an interest curve change, and
 // B's full liquidation.
