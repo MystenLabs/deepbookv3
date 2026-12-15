@@ -61,3 +61,11 @@ sui move test --path packages/upgrade_lock --gas-limit 100000000000 --package-si
 ```
 
 `cap_original_package` has no unit test, because its native needs a package published on chain.
+
+The unit tests can't run a real upgrade, where Sui checks the package against the ticket's digest, and they use stand-in caps instead of core's and margin's. [`scripts/e2e/upgradeLockFork.ts`](../../scripts/e2e/upgradeLockFork.ts) runs real upgrades of the real caps on a local fork of Mainnet made by `sui-fork`, which ships in the Sui release tarball:
+
+```sh
+cd scripts && SUI_FORK_BIN=/path/to/sui-fork pnpm tsx e2e/upgradeLockFork.ts
+```
+
+It locks the real core and margin `UpgradeCap`s, upgrades core through the lock, releases the margin cap to a second lock that takes it in with `receive` and upgrades margin, upgrades the lock itself and runs `migrate`, and reads `cap_original_package`. It also checks that the install refuses a cap that isn't fresh or isn't the lock's own, that running an upgrade before the delay, with a package that doesn't match the digest, or a second time fails, that the margin cap's old `UpgradeProposerCap` stops working after the release, and that the old lock code fails after `migrate`. It needs network access to Mainnet, so it doesn't run in CI.
