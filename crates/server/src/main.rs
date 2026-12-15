@@ -126,10 +126,10 @@ impl DeepbookEnv {
     fn deepbook_package_id(&self) -> &'static str {
         match self {
             DeepbookEnv::Mainnet => {
-                "0x0e735f8c93a95722efd73521aca7a7652c0bb71ed1daf41b26dfd7d1ff71f748"
+                "0xbca0cefe720330e7bb4f2283438b68de6a0e656688db4ac90d61e71fe6151fe8"
             }
             DeepbookEnv::Testnet => {
-                "0xd874d2417a55bfa6479bffa06ad950fea144ef93a94cc6c49f32b03e386bbb24"
+                "0x4b1c2a827983d8fa73f6dc366cfab23636ae52e81e499d8724b71408fe6a00a4"
             }
         }
     }
@@ -282,5 +282,38 @@ mod tests {
 
         assert!(help.contains("ADMIN_TOKENS"));
         assert!(!help.contains("help-must-not-print-this-token"));
+    }
+}
+
+#[cfg(test)]
+mod package_defaults_tests {
+    #[test]
+    fn defaults_match_published_packages() {
+        // Read the independent deployment record so a package upgrade catches stale defaults.
+        let published = include_str!("../../../packages/deepbook/Published.toml");
+        for (network, env) in [
+            ("mainnet", super::DeepbookEnv::Mainnet),
+            ("testnet", super::DeepbookEnv::Testnet),
+        ] {
+            let section = format!("[published.{network}]");
+            let address = published
+                .split_once(&section)
+                .expect("network publication exists")
+                .1
+                .split('[')
+                .next()
+                .unwrap()
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once('=')?;
+                    (key.trim() == "published-at").then(|| value.trim().trim_matches('"'))
+                })
+                .expect("published-at exists");
+            assert_eq!(
+                env.deepbook_package_id(),
+                address,
+                "{network} package default is stale"
+            );
+        }
     }
 }
