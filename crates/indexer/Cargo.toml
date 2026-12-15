@@ -8,7 +8,7 @@ edition = "2021"
 
 [dependencies]
 tokio.workspace = true
-sui-indexer-alt-framework = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
+sui-indexer-alt-framework = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
 sui-sdk-types = { version = "0.3.1", features = ["serde"] }
 sui-transaction-builder = "0.3.1"
 clap = { workspace = true, features = ["env"] }
@@ -36,7 +36,7 @@ deepbook-schema = { path = "../schema" }
 
 [dev-dependencies]
 checkpoint-sdk-types = { package = "sui-sdk-types", git = "https://github.com/MystenLabs/sui-rust-sdk.git", rev = "ac210c6e45dd687d25afb56d3c9ce0eead24a15d", features = ["serde"] }
-sui-storage = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
+sui-storage = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
 insta = { version = "1.43.1", features = ["json"] }
 serde_json = "1.0.140"
 sqlx = { version = "0.8.3", features = ["runtime-tokio", "postgres", "chrono", "bigdecimal"] }

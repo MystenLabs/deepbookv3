@@ -22,10 +22,10 @@ bcs = "0.1.6"
 url = "2.5.4"
 prometheus = "0.14.0"
 
-sui-futures = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
-sui-indexer-alt-metrics = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
-telemetry-subscribers = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
+sui-futures = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
+sui-indexer-alt-metrics = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
+telemetry-subscribers = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
 
-sui-pg-db = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
-move-core-types = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
-sui-types = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
+sui-pg-db = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
+move-core-types = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
+sui-types = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
