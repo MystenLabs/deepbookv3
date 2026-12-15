@@ -7,7 +7,7 @@ publish = false
 edition = "2021"
 
 [dependencies]
-sui-field-count = { git = "https://github.com/MystenLabs/sui.git", branch = "testnet" }
+sui-field-count = { git = "https://github.com/MystenLabs/sui.git", rev = "f396059cfb6f6515a7c11bba22166d1fe233f28b" }
 diesel = { workspace = true, features = ["postgres", "uuid", "chrono", "serde_json", "numeric"] }
 diesel_migrations.workspace = true
 serde = { workspace = true }
