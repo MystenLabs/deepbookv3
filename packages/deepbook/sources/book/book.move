@@ -602,10 +602,6 @@ fun get_quantity_in(
 ): (u64, u64, u64) {
     assert!((target_base_quantity > 0) != (target_quote_quantity > 0), EInvalidAmountIn);
     let is_bid = target_base_quantity > 0;
-    let input_fee_rate = math::mul(
-        constants::fee_penalty_multiplier(),
-        taker_fee,
-    );
     let lot_size = self.lot_size;
 
     let mut input_quantity = 0; // This will be quote for bid, base for ask (may include fees)
@@ -637,17 +633,9 @@ fun get_quantity_in(
                     output_accumulated = output_accumulated + matched_base;
                     let matched_quote = math::mul(matched_base, cur_price);
 
-                    // Calculate quote needed including fees
-                    if (pay_with_deep) {
-                        input_quantity = input_quantity + matched_quote;
-                    } else {
-                        // Need extra quote to cover fees (fees taken from input)
-                        let quote_with_fee = math::mul(
-                            matched_quote,
-                            constants::float_scaling() + input_fee_rate,
-                        );
-                        input_quantity = input_quantity + quote_with_fee;
-                    }
+                    // Fees paid in quote are added once after the loop, on the total,
+                    // the way settlement charges them.
+                    input_quantity = input_quantity + matched_quote;
                 };
 
                 if (matched_base == 0) break;
@@ -663,17 +651,9 @@ fun get_quantity_in(
                     let matched_quote = math::mul(matched_base, cur_price);
                     output_accumulated = output_accumulated + matched_quote;
 
-                    // Calculate base needed including fees
-                    if (pay_with_deep) {
-                        input_quantity = input_quantity + matched_base;
-                    } else {
-                        // Need extra base to cover fees (fees taken from input)
-                        let base_with_fee = math::mul(
-                            matched_base,
-                            constants::float_scaling() + input_fee_rate,
-                        );
-                        input_quantity = input_quantity + base_with_fee;
-                    }
+                    // Fees paid in base are added once after the loop, on the total,
+                    // the way settlement charges them.
+                    input_quantity = input_quantity + matched_base;
                 };
 
                 if (matched_base == 0) break;
@@ -683,6 +663,16 @@ fun get_quantity_in(
         (ref, offset) = if (is_bid) book_side.next_slice(ref, offset)
         else book_side.prev_slice(ref, offset);
         current_fills = current_fills + 1;
+    };
+
+    // Settlement charges an input-asset fee once on the summed input
+    // (order_info::calculate_partial_fill_balances with deep_price::fee_quantity):
+    // mul(mul(total, fee_penalty_multiplier), taker_fee). Rounding per fill would
+    // undercount by up to one unit per fill.
+    if (!pay_with_deep) {
+        input_quantity =
+            input_quantity +
+            math::mul(math::mul(input_quantity, constants::fee_penalty_multiplier()), taker_fee);
     };
 
     // Calculate deep fee if paying with DEEP

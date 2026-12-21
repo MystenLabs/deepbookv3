@@ -7852,6 +7852,186 @@ fun test_can_place_market_order_bid_exact_quote_and_deep() {
     end(test);
 }
 
+/// A market bid funded with exactly the quote that get_quote_quantity_in reports must
+/// settle when fees are paid in quote across several fills. Settlement charges the taker
+/// fee once on the summed quote, so the estimate must not round the fee per fill.
+#[test]
+fun test_market_bid_with_exact_input_fee_quote_estimate_across_fills() {
+    let mut test = begin(OWNER);
+    let registry_id = setup_test(OWNER, &mut test);
+    let balance_manager_id_bob = create_acct_and_share_with_funds(
+        BOB,
+        1000000 * constants::float_scaling(),
+        &mut test,
+    );
+    let pool_id = setup_pool_with_default_fees_and_reference_pool<SUI, USDC, SUI, DEEP>(
+        BOB,
+        registry_id,
+        balance_manager_id_bob,
+        &mut test,
+    );
+
+    // Two asks at 1.5, each 11_000 base units: each fill is 11_000 * 1.5 = 16_500 quote.
+    let price = 1_500_000_000;
+    let maker_quantity = 11_000;
+    place_limit_order<SUI, USDC>(
+        BOB,
+        pool_id,
+        balance_manager_id_bob,
+        1,
+        constants::no_restriction(),
+        constants::self_matching_allowed(),
+        price,
+        maker_quantity,
+        false,
+        true,
+        constants::max_u64(),
+        &mut test,
+    );
+    place_limit_order<SUI, USDC>(
+        BOB,
+        pool_id,
+        balance_manager_id_bob,
+        2,
+        constants::no_restriction(),
+        constants::self_matching_allowed(),
+        price,
+        maker_quantity,
+        false,
+        true,
+        constants::max_u64(),
+        &mut test,
+    );
+
+    let quantity = 2 * maker_quantity;
+    let quote_needed;
+    test.next_tx(ALICE);
+    {
+        let pool = test.take_shared_by_id<Pool<SUI, USDC>>(pool_id);
+        let clock = test.take_shared<Clock>();
+        let (base_out, quote_in, deep_required) = pool.get_quote_quantity_in(
+            quantity,
+            false, // fees paid in quote
+            &clock,
+        );
+        assert_eq!(base_out, quantity);
+        assert_eq!(deep_required, 0);
+        // Settlement charges 33_000 quote plus a taker fee of
+        // floor(floor(33_000 * 1.25) * 0.001) = floor(41_250 * 0.001) = 41, so 33_041 in total.
+        assert_eq!(quote_in, 33_041);
+        quote_needed = quote_in;
+        return_shared(pool);
+        return_shared(clock);
+    };
+
+    test.next_tx(ALICE);
+    let balance_manager_id_alice;
+    {
+        let mut bm = balance_manager::new(test.ctx());
+        bm.deposit(mint_for_testing<USDC>(quote_needed, test.ctx()), test.ctx());
+        balance_manager_id_alice = bm.id();
+        transfer::public_share_object(bm);
+    };
+
+    test.next_tx(ALICE);
+    {
+        let pool = test.take_shared_by_id<Pool<SUI, USDC>>(pool_id);
+        let balance_manager = test.take_shared_by_id<BalanceManager>(balance_manager_id_alice);
+        let clock = test.take_shared<Clock>();
+        assert!(
+            pool.can_place_market_order<SUI, USDC>(&balance_manager, quantity, true, false, &clock),
+        );
+        return_shared(pool);
+        return_shared(balance_manager);
+        return_shared(clock);
+    };
+
+    // The order the view approved must settle with exactly that balance.
+    place_market_order<SUI, USDC>(
+        ALICE,
+        pool_id,
+        balance_manager_id_alice,
+        3,
+        constants::self_matching_allowed(),
+        quantity,
+        true,
+        false,
+        &mut test,
+    );
+
+    end(test);
+}
+
+/// get_base_quantity_in with fees paid in base must report the base that settlement
+/// charges across several fills: the fee is taken once on the summed base.
+#[test]
+fun test_base_quantity_in_input_fee_matches_settlement_across_fills() {
+    let mut test = begin(OWNER);
+    let registry_id = setup_test(OWNER, &mut test);
+    let balance_manager_id_bob = create_acct_and_share_with_funds(
+        BOB,
+        1000000 * constants::float_scaling(),
+        &mut test,
+    );
+    let pool_id = setup_pool_with_default_fees_and_reference_pool<SUI, USDC, SUI, DEEP>(
+        BOB,
+        registry_id,
+        balance_manager_id_bob,
+        &mut test,
+    );
+
+    // Two bids at 1.5, each 11_000 base units (16_500 quote each).
+    let price = 1_500_000_000;
+    let maker_quantity = 11_000;
+    place_limit_order<SUI, USDC>(
+        BOB,
+        pool_id,
+        balance_manager_id_bob,
+        1,
+        constants::no_restriction(),
+        constants::self_matching_allowed(),
+        price,
+        maker_quantity,
+        true,
+        true,
+        constants::max_u64(),
+        &mut test,
+    );
+    place_limit_order<SUI, USDC>(
+        BOB,
+        pool_id,
+        balance_manager_id_bob,
+        2,
+        constants::no_restriction(),
+        constants::self_matching_allowed(),
+        price,
+        maker_quantity,
+        true,
+        true,
+        constants::max_u64(),
+        &mut test,
+    );
+
+    test.next_tx(ALICE);
+    {
+        let pool = test.take_shared_by_id<Pool<SUI, USDC>>(pool_id);
+        let clock = test.take_shared<Clock>();
+        let (base_in, quote_out, deep_required) = pool.get_base_quantity_in(
+            33_000,
+            false, // fees paid in base
+            &clock,
+        );
+        assert_eq!(quote_out, 33_000);
+        assert_eq!(deep_required, 0);
+        // Selling 22_000 base; settlement adds floor(floor(22_000 * 1.25) * 0.001) = 27 base.
+        assert_eq!(base_in, 22_027);
+        return_shared(pool);
+        return_shared(clock);
+    };
+
+    end(test);
+}
+
 /// Test bid market order fails with one less unit of DEEP than needed
 #[test]
 fun test_can_place_market_order_bid_one_less_deep_than_needed() {
