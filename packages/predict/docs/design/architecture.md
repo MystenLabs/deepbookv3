@@ -121,7 +121,7 @@ graph TD
         BC[BuilderCode]
     end
 
-    subgraph propbook (external oracle package)
+    subgraph propbook["propbook (external oracle package)"]
         OR[OracleRegistry<br/>canonical bindings]
         PF[PythFeed<br/>global spot]
         BVS[BlockScholesValueStore<br/>spot + forward series]
